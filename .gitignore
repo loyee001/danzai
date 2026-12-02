@@ -1,4 +1,10 @@
 node_modules/
+.tools/
+godot/.godot/
+godot/export/
+godot/data/maps/
+godot/data/challenges/
+dist/godot/
 .sites-runtime/
 *.tar.gz
 .DS_Store
