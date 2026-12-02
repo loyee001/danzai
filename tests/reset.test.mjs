@@ -22,7 +22,7 @@ test('challenge entry, retry and exit share reset cooldown instead of restoring 
  const g=new Game({...makeLevel(1),beans:[],requiredScore:10000,gadgetPickups:[]});g.start();enter(g,'lava');assert(g.requestReset());tick(g,1);const beforeRetry=g.resetCooldown;assert(g.retryChallenge());assert.equal(g.resetCooldown,beforeRetry);tick(g,.2);const beforeExit=g.resetCooldown;assert(g.exitChallenge());assert.equal(g.resetCooldown,beforeExit);assert.equal(g.requestReset(),false);tick(g,g.resetCooldown+.02);assert.equal(g.resetCooldown,0);assert(g.requestReset());
 });
 
-test('choosing any of fifty challenges changes a gate without entering and is available while paused or ready',()=>{
+test('choosing any of 1000 challenges changes a gate without entering and is available while paused or ready',()=>{
  const g=new Game({...makeLevel(1),beans:[],requiredScore:10000,gadgetPickups:[]});const chosen=CHALLENGES.at(-1);assert(g.chooseChallenge(chosen.id));assert.equal(g.status,'ready');assert.equal(g.level.mode,'arena');assert.equal(g.level.challengePortals[0].challengeId,chosen.id);assert.equal(g.chooseChallenge('missing'),false);g.start();g.pause();assert(g.chooseChallenge(CHALLENGES[20].id));assert.equal(g.status,'paused');assert.equal(g.level.challengePortals[0].challengeId,CHALLENGES[20].id);assert(g.events.some(e=>e.type==='challengeSelected'&&e.challengeId===CHALLENGES[20].id));
 });
 

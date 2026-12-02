@@ -19,7 +19,7 @@ test('picking up a shield schedules a 100-second refresh, pause freezes time, ho
 });
 
 test('a shield blocks exactly one ordinary or boss contact without damage or knockback',()=>{
- for(const rank of ['normal','boss']){const g=new Game(fixture({monsters:[target(rank)]}));g.start();g.step(1/120);assert.equal(g.player.shield,1);for(let i=0;i<1200&&g.player.shield===1;i++)g.step(1/120,{x:1,z:0});assert.equal(g.player.shield,0);assert.equal(g.player.health,3,`${rank} blocked fully`);assert.equal(g.player.vy,0,'block does not launch player');assert.equal(g.player.ground,0);assert.ok(g.player.vx>0,'block does not reverse movement');assert.ok(g.player.invuln>0&&g.player.invuln<=.65+1e-6);
+ for(const rank of ['normal','boss']){const g=new Game(fixture({monsters:[target(rank)]}));g.start();g.step(1/120);assert.equal(g.player.shield,1);for(let i=0;i<1200&&g.player.shield===1;i++)g.step(1/120,{x:1,z:0});assert.equal(g.player.shield,0);assert.equal(g.player.health,3,`${rank} blocked fully`);assert.equal(g.player.vy,0,'block does not launch player');assert.equal(g.player.ground,0);assert.ok(g.player.vx>=-1e-8,'the solid body can stop motion but the shield prevents knockback');assert.ok(g.player.invuln>0&&g.player.invuln<=.65+1e-6);
   for(let i=0;i<1800&&g.player.health===3;i++){const m=g.monsters[0],dx=m.x-g.player.x,dz=m.z-g.player.z,d=Math.hypot(dx,dz);g.step(1/120,{x:d?dx/d:0,z:d?dz/d:0});}assert.equal(g.player.health,rank==='boss'?1:2,'next contact is no longer protected');
  }
 });

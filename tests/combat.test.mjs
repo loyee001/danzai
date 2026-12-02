@@ -102,6 +102,10 @@ test('monster contact costs one heart, grants invulnerability and automatic reco
 test('teleport keeps health, score and defeated state while removing active projectiles',()=>{
  const game=new Game(fixture({spawn:{x:-8,z:0,y:0},beans:[{id:0,x:-8,z:0,y:.8,value:5}],monsters:[monster(0,'slime',-5.6),monster(1,'beetle',0)],portals:[{id:0,x:6,z:0,y:0,radius:1,target:1,platformId:0,label:'A'},{id:1,x:20,z:0,y:0,radius:1,target:0,platformId:0,label:'A'}]}));game.start();faceRight(game);game.action('attack');tick(game,.12);assert.equal(game.defeatedMonsters,1);
  for(let i=0;i<1200&&game.player.health===3;i++)game.step(1/120,toward(game,game.monsters[1]));assert.equal(game.player.health,2);
+ // The surviving enemy is solid: reach the portal by walking around it.
+ tick(game,.5,{x:0,z:1});
+ for(let i=0;i<600&&game.player.x<3;i++)game.step(1/120,{x:1,z:0});
+ for(let i=0;i<600&&Math.hypot(game.player.x-3,game.player.z)>.08;i++)game.step(1/120,toward(game,{x:3,z:0}));tick(game,.15);
  for(let i=0;i<1200&&game.player.x<4.3;i++)game.step(1/120,{x:1,z:0});assert.equal(game.portalUses,0);assert.equal(game.setWeapon('launcher'),true);assert.equal(game.action('attack'),true);assert.equal(game.projectiles.length,1);const health=game.player.health;assert.ok(health<3);
  for(let i=0;i<300&&game.portalUses===0;i++)game.step(1/120,{x:1,z:0});assert.equal(game.portalUses,1);assert.equal(game.player.health,health);assert.equal(game.score,5);assert.equal(game.defeatedMonsters,1);assert.equal(game.projectiles.length,0);
 });

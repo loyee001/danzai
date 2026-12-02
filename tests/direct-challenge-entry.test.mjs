@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Game} from '../dist/engine.js';
+import {makeLevel} from '../dist/levels.js';
+import {CHALLENGES,makeChallenge} from '../dist/challenges.js';
+import {grantItems,COMPLETION_REWARD_ITEMS} from '../dist/gadgets.js';
+
+const DT=1/120,empty={jetpack:0,crate:0,grapple:0,fish:0};
+const base=()=>({...makeLevel(1),beans:[],monsters:[],hazards:[],shields:[],gadgetPickups:[]});
+function advance(game,seconds,input={x:0,z:0}){const end=game.time+seconds;while(game.time<end-1e-10)game.step(Math.min(DT,end-game.time),input);}
+const near=(a,b)=>assert(Math.abs(a-b)<1e-8,`${a} != ${b}`);
+
+test('the 1000-challenge catalog supports direct starts across all themes and the final entry without free items',()=>{
+ assert.equal(CHALLENGES.length,1000);
+ const representatives=[...new Set([0,1,2,30,31,32,33,34,35,36,37,38,39,49,50,499,999])].map(index=>CHALLENGES[index]);
+ for(const challenge of representatives){
+  const game=new Game(base()),arena=game.level,player=game.player,before={...player};assert.equal(game.status,'ready');assert(game.startChallenge(challenge.id));assert.equal(game.level.mode,'challenge');assert.equal(game.level.challenge.id,challenge.id);assert.equal(game.status,'playing');assert.equal(game.time,0);assert.equal(game.elapsed,0);assert.deepEqual(game.gadgets.inventory,empty);assert.equal(game._arenaState.state.level,arena);assert.equal(game._arenaState.state.player,player);assert.deepEqual(player,before,'direct entry never moves the saved arena player');assert.equal(game.events.filter(e=>e.type==='challengeEnter').length,1);assert.equal(game.events.filter(e=>e.type==='rewardSpawned').length,0);
+  assert(game.exitChallenge());assert.equal(game.level,arena);assert.equal(game.player,player);assert.deepEqual(game.player,before);assert.equal(game.status,'ready');
+ }
+});
+
+test('direct starts accept ready, playing and paused, and returning restores each original arena status and timers',()=>{
+ for(const status of ['ready','playing','paused']){
+  const game=new Game(base());if(status!=='ready'){game.start();advance(game,.25,{x:1,z:0});if(status==='paused')game.pause();}
+  game.score=6;game.collected.add(99);game.beanRespawns.set(99,12);game.switches.add('arena-switch');const arena=game.level,player={...game.player},time=game.time,elapsed=game.elapsed;
+  assert(game.startChallenge('lava'));advance(game,.5);assert(game.exitChallenge());assert.equal(game.level,arena);assert.equal(game.status,status);assert.deepEqual(game.player,player);assert.equal(game.time,time);assert.equal(game.elapsed,elapsed);assert.equal(game.score,6);assert.deepEqual([...game.collected],[99]);assert.deepEqual([...game.beanRespawns],[[99,12]]);assert(game.switches.has('arena-switch'));
+ }
+});
+
+test('invalid ids, non-open scenes, nested challenges, won states and respawn intervals reject entry without mutation',()=>{
+ const game=new Game(base());for(const id of ['unknown','',null,undefined,1,'challenge-1001']){const before=game.snapshot(),events=[...game.events],level=game.level;assert.equal(game.startChallenge(id),false);assert.equal(game.level,level);assert.deepEqual(game.snapshot(),before);assert.deepEqual(game.events,events);}
+ const blocked=[new Game({...base(),arena:{open:false}}),new Game(makeChallenge(base(),'lava'))];
+ for(const status of ['won','stopped']){const g=new Game(base());g.status=status;blocked.push(g);}
+ const respawning=new Game(base());respawning.start();respawning.fail();blocked.push(respawning);
+ const nested=new Game(base());assert(nested.startChallenge('lava'));blocked.push(nested);
+ for(const g of blocked){const before=g.snapshot(),events=[...g.events],session=g._arenaState;assert.equal(g.startChallenge('platforms'),false);assert.deepEqual(g.snapshot(),before);assert.deepEqual(g.events,events);assert.equal(g._arenaState,session);}
+});
+
+test('physical entry still requires walking into its real door and starts the same challenge state as direct entry',()=>{
+ const physical=new Game(base()),direct=new Game(base());physical.start();assert.equal(physical.enterChallenge('lava'),false);const door=physical.level.challengePortals.find(p=>p.challengeId==='lava');
+ for(let i=0;i<1200&&physical.level.mode!=='challenge';i++){const dx=door.x-physical.player.x,dz=door.z-physical.player.z;physical.step(DT,{x:Math.max(-1,Math.min(1,dx*2)),z:Math.max(-1,Math.min(1,dz*2))});}
+ assert.equal(physical.level.mode,'challenge');assert(direct.startChallenge('lava'));assert.deepEqual(direct.snapshot(),physical.snapshot());
+ assert(physical.exitChallenge());assert.equal(physical.level.mode,'arena');assert(physical.time>0);const position={...physical.player};advance(physical,.1);assert.equal(physical.level.mode,'arena','return door cannot immediately enter again');assert(Math.hypot(position.x-door.x,position.z-door.z)<door.radius+.2);
+});
+
+test('direct selection while standing in another door locks that return door without teleporting the saved player',()=>{
+ const game=new Game(base());game.start();const door=game.level.challengePortals[0];Object.assign(game.player,{x:door.x,y:door.y,z:door.z,ground:door.platformId,vx:0,vz:0});const before={...game.player};assert(game.startChallenge(CHALLENGES.at(-1).id));assert.deepEqual(game._arenaState.state.player,before);assert(game.exitChallenge());assert.deepEqual(game.player,before);advance(game,.1);assert.equal(game.level.mode,'arena');
+});
+
+test('inventory, reset cooldown and manual weather remain shared across direct start, retry and return',()=>{
+ const game=new Game(base());game.start();grantItems(game,{crate:2,jetpack:1,grapple:1,fish:1});assert(game.requestReset());game.pause();assert(game.setWeather('rain'));const inventory=game.gadgets.inventory,reset=game._resetState;
+ assert(game.startChallenge('lava'));assert.equal(game.gadgets.inventory,inventory);assert.equal(game._resetState,reset);assert.equal(game.resetCooldown,10);assert.equal(game.weatherMode,'rain');assert.equal(game.weatherPhysicsActive,false);assert.equal(game.requestReset(),false);
+ assert(game.action('jetpack'));advance(game,.25);assert.equal(inventory.jetpack,0);near(game.resetCooldown,9.75);assert(game.setWeather('snow'));assert(game.retryChallenge());assert.equal(game.gadgets.inventory,inventory);assert.equal(game.gadgets.inventory.jetpack,0);assert.equal(game._resetState,reset);near(game.resetCooldown,9.75);assert.equal(game.weatherMode,'snow');assert(game.exitChallenge());assert.equal(game.status,'paused');assert.equal(game.gadgets.inventory,inventory);assert.equal(game.gadgets.inventory.jetpack,0);near(game.resetCooldown,9.75);assert.equal(game.weatherMode,'snow');assert.equal(game.weatherPhysicsActive,true);
+});
+
+test('retry and reentry cannot refresh consumed pickups, and only one successful exit can mint its reward',()=>{
+ const game=new Game(base()),definition=CHALLENGES.find(c=>c.theme==='lava'&&c.distanceMeters>=300&&c.distanceMeters<=550);assert(definition);assert(game.startChallenge(definition.id));const pickup=game.gadgetPickups.find(p=>p.gadget==='crate'&&!p.required);assert(pickup);for(let i=0;i<300&&pickup.available;i++){game.step(DT,{x:Math.max(-1,Math.min(1,(pickup.x-game.player.x)*2)),z:Math.max(-1,Math.min(1,(pickup.z-game.player.z)*2))});}assert.equal(pickup.available,false);assert.equal(game.gadgets.inventory.crate,1);assert(game.retryChallenge());assert.equal(game.gadgetPickups.find(p=>p.id===pickup.id).available,false);assert.equal(game.gadgets.inventory.crate,1);assert(game.exitChallenge());assert.equal(game.events.filter(e=>e.type==='rewardSpawned').length,0);
+ assert(game.startChallenge(definition.id));assert.equal(game.gadgetPickups.find(p=>p.id===pickup.id).available,false);assert.equal(game.gadgets.inventory.crate,1);assert(game.exitChallenge({completed:true}));assert.equal(game.events.filter(e=>e.type==='rewardSpawned').length,1);assert.deepEqual(game.lastCompletionReward.items,COMPLETION_REWARD_ITEMS);assert.equal(game.lastCompletionReward.remaining,5);assert.equal(game.gadgets.inventory.crate,1,'completion still requires physical reward pickup');assert.equal(game.exitChallenge({completed:true}),false);assert.equal(game.events.filter(e=>e.type==='rewardSpawned').length,1);
+});
+
+function supplyFixture(){
+ return {id:1,code:'REQUIRED-SUPPLIES',mode:'challenge',challenge:{id:'required-fixture',number:1,name:'必要道具集成测试'},arena:{open:false},spawn:{x:0,y:0,z:0},spawnPlatform:0,platforms:[{id:0,x:0,z:0,y:0,w:12,d:12,type:'checkpoint',checkpoint:true},{id:1,x:20,z:0,y:4,w:12,d:12,type:'checkpoint',checkpoint:true},{id:2,x:40,z:0,y:8,w:12,d:12,type:'plain'}],walls:[],hazards:[],beans:[],monsters:[],shields:[],portals:[],requiredScore:9999,totalBeans:0,totalScore:0,exitPortal:{x:-5,z:-5,y:0,radius:.5},finishPortal:{x:40,z:0,y:8,radius:.5},routeSegments:[{id:'required-crate',from:0,to:1,kind:'crate',requiredGadget:'crate',requiredAmount:3,pickupIds:['start-crates'],launch:{x:0,y:0,z:2},rise:4},{id:'required-jetpack',from:1,to:2,kind:'jetpack',requiredGadget:'jetpack',requiredAmount:1,pickupIds:['later-jetpack'],launch:{x:20,y:4,z:2},rise:4}],gadgetPickups:[{id:'start-crates',x:2,y:0,z:0,platformId:0,gadget:'crate',amount:3,required:true,requiredForSegment:'required-crate'},{id:'later-jetpack',x:22,y:4,z:0,platformId:1,gadget:'jetpack',amount:1,required:true,requiredForSegment:'required-jetpack'},{id:'ordinary-fish',x:-2,y:0,z:0,platformId:0,gadget:'fish',amount:1}],bounds:{minX:-20,maxX:60,minZ:-20,maxZ:20}};
+}
+function take(game,id){const p=game.gadgetPickups.find(p=>p.id===id);for(let i=0;i<600&&p.available;i++)game.step(DT,{x:Math.max(-1,Math.min(1,(p.x-game.player.x)*2)),z:Math.max(-1,Math.min(1,(p.z-game.player.z)*2))});assert.equal(p.available,false);return p;}
+
+test('death restores only missing required ground crates after clearing placed boxes, with no automatic inventory grant',()=>{
+ const game=new Game(supplyFixture());game.start();const supply=take(game,'start-crates');assert.equal(game.gadgets.inventory.crate,3);for(let i=0;i<3;i++)assert(game.action('crate'));assert.equal(game.gadgets.crates.length,3);assert.equal(game.gadgets.inventory.crate,0);const future=game.gadgetPickups.find(p=>p.id==='later-jetpack'),ordinary=game.gadgetPickups.find(p=>p.id==='ordinary-fish');future.available=false;future.amount=0;ordinary.available=false;ordinary.amount=0;
+ game.fail();assert.equal(game.gadgets.crates.length,0);assert.equal(supply.available,false);for(let i=0;i<120&&game.respawnDelay;i++)game.step(DT);assert.equal(game.respawnDelay,0);assert.equal(game.player.ground,0);assert.equal(game.gadgets.inventory.crate,0);assert.equal(supply.available,true);assert.equal(supply.amount,3);assert.equal(future.available,false);assert.equal(future.amount,0);assert.equal(ordinary.available,false);assert.equal(ordinary.amount,0);
+ game.respawn();game.respawn();assert.equal(supply.amount,3,'repeated returns cannot multiply the same required supply');assert.equal(game.gadgets.inventory.crate,0);
+});
+
+test('manual reset counts held required items and replenishes only the deficit on the current checkpoint',()=>{
+ const game=new Game(supplyFixture());game.start();const supply=take(game,'start-crates');assert(game.action('crate'));assert(game.action('crate'));assert.equal(game.gadgets.inventory.crate,1);assert(game.requestReset());assert.equal(game.gadgets.crates.length,0);assert.equal(game.gadgets.jetpack,null);assert.equal(game.gadgets.inventory.crate,1);assert.equal(supply.amount,2);assert.equal(supply.available,true);assert.equal(game.resetCooldown,10);take(game,'start-crates');assert.equal(game.gadgets.inventory.crate,3);game.respawn();assert.equal(supply.amount,0);assert.equal(supply.available,false,'held items already cover the route requirement');
+ for(let i=0;i<3;i++)assert(game.action('crate'));assert.equal(game.gadgets.inventory.crate,0);game.checkpointId=1;game.checkpoint={x:20,y:4,z:0};game.respawn();assert.equal(supply.available,false,'a later checkpoint must not refill an earlier section');assert.equal(supply.amount,0);const later=take(game,'later-jetpack');assert(game.action('jetpack'));assert(game.gadgets.jetpack);assert.equal(game.gadgets.inventory.jetpack,0);game.respawn();assert.equal(game.gadgets.jetpack,null);assert.equal(game.gadgets.inventory.jetpack,0);assert.equal(later.available,true);assert.equal(later.amount,1);assert.equal(game.player.ground,1);
+});
+
+test('retry and reentry replenish only the starting required route, without touching later pads or arena supplies',()=>{
+ const arena=base();arena.gadgetPickups=[{id:'arena-used',x:3,y:0,z:0,gadget:'crate',amount:1,platformId:arena.spawnPlatform}];const game=new Game(arena),definition=CHALLENGES.find(c=>c.theme==='sky'&&c.distanceMeters>=300&&c.distanceMeters<=550),arenaSupply=game.gadgetPickups[0];assert(definition);arenaSupply.amount=0;arenaSupply.available=false;assert(game.startChallenge(definition.id));
+ const first=game.level.routeSegments.find(s=>s.from===0&&s.requiredGadget==='grapple'),future=game.level.routeSegments.find(s=>s.from!==0&&s.requiredGadget==='grapple');assert(first);assert(future);const startPad=take(game,first.pickupIds[0]),futurePad=game.gadgetPickups.find(p=>p.id===future.pickupIds[0]),ordinary=game.gadgetPickups.find(p=>!p.required&&!p.reward);futurePad.amount=0;futurePad.available=false;if(ordinary){ordinary.amount=0;ordinary.available=false;}
+ const target=game.level.platforms.find(p=>p.id===first.to),dx=target.x-game.player.x,dz=target.z-game.player.z,d=Math.hypot(dx,dz);game.step(DT,{x:dx/d,z:dz/d});assert(game.action('grapple'));assert.equal(game.gadgets.inventory.grapple,0);assert(game.gadgets.grapple);assert(game.retryChallenge());assert.equal(game.gadgets.grapple,null);assert.equal(game.gadgets.inventory.grapple,0);assert.equal(game.checkpointId,0);assert.equal(game.gadgetPickups.find(p=>p.id===startPad.id).amount,1);assert.equal(game.gadgetPickups.find(p=>p.id===startPad.id).available,true);assert.equal(game.gadgetPickups.find(p=>p.id===futurePad.id).available,false);if(ordinary)assert.equal(game.gadgetPickups.find(p=>p.id===ordinary.id).available,false);
+ assert(game.exitChallenge());assert.equal(game.gadgetPickups[0],arenaSupply);assert.equal(arenaSupply.available,false);assert.equal(arenaSupply.amount,0);assert(game.startChallenge(definition.id));assert.equal(game.gadgetPickups.find(p=>p.id===startPad.id).amount,1);assert.equal(game.gadgetPickups.find(p=>p.id===futurePad.id).available,false);assert.equal(game.gadgets.inventory.grapple,0);
+ take(game,startPad.id);const landing=game.level.platforms.find(p=>p.id===first.to),x=landing.x-game.player.x,z=landing.z-game.player.z,n=Math.hypot(x,z);game.step(DT,{x:x/n,z:z/n});assert(game.action('grapple'));for(let i=0;i<800&&game.checkpointId!==first.to;i++)game.step(DT);assert.equal(game.checkpointId,first.to);assert.equal(game.gadgets.inventory.grapple,0);assert.equal(game.gadgetPickups.find(p=>p.id===futurePad.id).available,true,'naturally reaching the next checkpoint restores its exhausted mandatory pickup');assert.equal(game.gadgetPickups.find(p=>p.id===futurePad.id).amount,1);if(ordinary)assert.equal(game.gadgetPickups.find(p=>p.id===ordinary.id).available,false);
+});
+
+test('walking back to an exhausted tool checkpoint restores its missing floor supply without a reset or free inventory',()=>{
+ const level=supplyFixture();Object.assign(level.platforms[1],{x:0,z:8,y:0});const pad=level.gadgetPickups.find(p=>p.id==='later-jetpack');Object.assign(pad,{x:2,z:8,y:0});const game=new Game(level);game.start();const live=game.gadgetPickups.find(p=>p.id===pad.id);live.amount=0;live.available=false;
+ for(let i=0;i<600&&game.checkpointId!==1;i++)game.step(DT,{x:0,z:1});assert.equal(game.checkpointId,1);assert.equal(game.resetCooldown,0);assert.equal(game.gadgets.inventory.jetpack,0);assert.equal(live.available,true);assert.equal(live.amount,1);assert.equal(game.events.filter(e=>e.type==='requiredSuppliesRestored').length,1);advance(game,.2);assert.equal(live.amount,1);assert.equal(game.gadgets.inventory.jetpack,0);
+});
+
+test('a configured final half-meter segment keeps an exact astronomical millimeter ledger and JSON-safe snapshots',()=>{
+ const level=supplyFixture();level.chunk={index:1818181818181,startDistanceMm:'999999999999999500',targetDistanceMm:'1000000000000000000',lengthMm:'500',isLast:true};level.routeLength=.5;level.routeWaypoints=[{x:0,y:0,z:0,distance:0,platformId:0},{x:0,y:0,z:.5,distance:.5,platformId:0}];const game=new Game(level);game.start();const before=game.challengeProgress();assert.equal(before.completedDistanceMm,'999999999999999500');assert.equal(before.targetDistanceMm,'1000000000000000000');assert.equal(before.remainingDistanceMm,'500');assert.equal(before.isLast,true);assert(before.progress<1);assert.doesNotThrow(()=>JSON.stringify(game.snapshot()));advance(game,.04,{z:1});const after=game.challengeProgress();assert.equal(BigInt(after.traveledDistanceMm)-BigInt(before.completedDistanceMm),BigInt(Math.round(game.player.z*1000)));assert.equal(BigInt(after.traveledDistanceMm)+BigInt(after.remainingDistanceMm),1000000000000000000n);assert.deepEqual(game.snapshot().challengeJourney,after);assert.doesNotThrow(()=>JSON.stringify(game.snapshot()));
+});
+
+test('a standalone configured non-final walking segment advances locally and preserves inventory without a false completion',()=>{
+ const definition=CHALLENGES[50],level=makeChallenge(base(),definition.id);Object.assign(level,{chunk:{index:0,startDistanceMm:'0',targetDistanceMm:definition.distanceMm,lengthMm:'1000',isLast:false},routeLength:1,routeWaypoints:[{x:0,y:0,z:0,distance:0,platformId:0},{x:0,y:0,z:1,distance:1,platformId:0}],platforms:[{id:0,x:0,y:0,z:0,w:10,d:10,type:'checkpoint',checkpoint:true}],gadgetPickups:[],portals:[],hazards:[],finishPortal:{x:0,y:0,z:1.18,radius:.18}});
+ const game=new Game(level);game.start();grantItems(game,{fish:2});const inventory=game.gadgets.inventory;assert(game.setWeapon('launcher'));for(let i=0;i<240&&game.level.chunk.index===0;i++)game.step(DT,{x:0,z:1});assert.equal(game.level.chunk.index,1);assert.equal(game.level.code,level.code,'standalone progression does not append another map-code suffix');assert.equal(game.level.mode,'challenge');assert.equal(game.status,'playing');assert.equal(game.hasCompleted,false);assert.equal(game.challengeProgress().completedDistanceMm,'1000');assert.equal(game.events.filter(e=>e.type==='challengeSegment').length,1);assert.equal(game.events.filter(e=>e.type==='challengeComplete').length,0);assert.equal(game.events.filter(e=>e.type==='rewardSpawned').length,0);assert.equal(game.gadgets.inventory,inventory);assert.equal(game.gadgets.inventory.fish,2);assert.equal(game.weapon,'launcher');assert(game._gadgetPickupStates.size<=1);const elapsed=game.elapsed;assert(game.retryChallenge());assert.equal(game.level.code,level.code);assert.equal(game.challengeProgress().completedDistanceMm,'1000');assert.equal(game.level.chunk.index,1);assert.equal(game.elapsed,elapsed);assert.equal(game.gadgets.inventory,inventory);assert.equal(game.weapon,'launcher');
+});
+
+test('a standalone legal final-segment fixture wins locally once and never invents an arena reward',()=>{
+ const definition=CHALLENGES[50],level=makeChallenge(base(),definition.id,{chunkIndex:1,completedDistanceMm:(BigInt(definition.distanceMm)-1000n).toString()}),game=new Game(level);assert.equal(level.chunk.isLast,true);assert.equal(level.chunk.lengthMm,'1000');game.start();for(let i=0;i<240&&game.status==='playing';i++)game.step(DT,{x:0,z:1});assert.equal(game.status,'won');assert.equal(game.hasCompleted,true);assert.equal(game.completedElapsed,game.elapsed);assert.equal(game.level.mode,'challenge');assert.equal(game.events.filter(e=>e.type==='challengeComplete').length,1);assert.equal(game.events.find(e=>e.type==='challengeComplete').reward,null);assert.equal(game.events.filter(e=>e.type==='rewardSpawned').length,0);assert.equal(game.lastCompletionReward,null);assert(game.player.z>=1);const elapsed=game.elapsed;for(let i=0;i<120;i++){game.step(DT);game.checkChallengePortals();}assert.equal(game.elapsed,elapsed);assert.equal(game.events.filter(e=>e.type==='challengeComplete').length,1);assert.doesNotThrow(()=>JSON.stringify(game.snapshot()));
+});

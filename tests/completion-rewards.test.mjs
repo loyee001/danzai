@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Game,platformPose} from '../dist/engine.js';
+import {Game} from '../dist/engine.js';
 import {makeLevel} from '../dist/levels.js';
 import {COMPLETION_REWARD_ITEMS,grantItems,spawnCompletionReward} from '../dist/gadgets.js';
+import {Driver} from './long-challenge-autoplay.mjs';
 const DT=1/120;
 const floor=(id=0,x=0,z=0,y=0,w=80,d=80)=>({id,x,z,y,w,d,type:'plain'});
 const fixture=extra=>({id:1,code:'REWARD',mode:'arena',arena:{open:false},spawn:{x:0,y:0,z:0},spawnPlatform:0,platforms:[floor()],walls:[],hazards:[],beans:[{id:0,x:6,z:0,y:.75,value:1}],portals:[],monsters:[],shields:[],gadgetPickups:[],challengePortals:[{id:'enter-lava',challengeId:'lava',x:0,y:0,z:12,radius:1.4}],totalBeans:1,totalScore:1,requiredScore:1,bounds:{minX:-50,maxX:50,minZ:-50,maxZ:50},...extra});
@@ -13,9 +14,8 @@ function walk(g,target,{stop=.12,until=()=>false}={}){for(let i=0;i<1600;i++){if
 function win(g){assert(walk(g,{x:6,z:0},{until:()=>g.status==='won'}));assert.equal(g.status,'won');}
 const totals=g=>Object.fromEntries(Object.keys(COMPLETION_REWARD_ITEMS).map(type=>[type,g.gadgetPickups.filter(p=>p.reward&&p.available&&p.gadget===type).reduce((sum,p)=>sum+p.amount,0)]));
 const rewardCount=g=>g.events.filter(e=>e.type==='rewardSpawned').length;
-function jumpTo(g,target){const current=g.level.platforms.find(p=>p.id===g.player.ground),pose=platformPose(current,g.time),dx=target.x-pose.x,dz=target.z-pose.z,d=Math.hypot(dx,dz),ux=dx/d,uz=dz/d,edge=Math.min(Math.abs(ux)>.001?current.w/2/Math.abs(ux):Infinity,Math.abs(uz)>.001?current.d/2/Math.abs(uz):Infinity)-.7;assert(walk(g,{x:pose.x+ux*edge,z:pose.z+uz*edge}));assert(g.action('jump'));for(let i=0;i<600;i++){const x=target.x-g.player.x,z=target.z-g.player.z,length=Math.hypot(x,z);g.step(DT,length>.12?{x:x/length,z:z/length}:{x:0,z:0});if(g.level.mode!=='challenge')return true;if(g.respawnDelay)return false;if(g.player.ground===target.platformId&&length<.6)return true;}return false;}
 function enter(g){assert(walk(g,g.level.challengePortals[0],{until:()=>g.level.mode==='challenge'}));assert.equal(g.level.mode,'challenge');}
-function finish(g){let before;const route=[...g.level.routeWaypoints.slice(1)];for(const [index,target]of route.entries()){if(index===route.length-1)before={...g.gadgets.inventory};assert(jumpTo(g,target));}if(g.level.mode==='challenge')assert(walk(g,g.level.finishPortal,{until:()=>g.level.mode!=='challenge'}));assert.equal(g.level.mode,'arena');return before;}
+function finish(g){const before={...g.gadgets.inventory},driver=new Driver(g.level.challenge,g);assert(g.level.chunk.isLast,'this reward fixture physically finishes the one-metre first course');driver.completeChunk();assert.equal(g.level.mode,'arena');return before;}
 
 test('ordinary completion spawns four real rewards without granting inventory, and continuation never repeats settlement',()=>{
  const g=start();assert(Object.values(g.gadgets.inventory).every(n=>n===0));assert.equal(g.lastCompletionReward,null);win(g);assert.deepEqual(totals(g),COMPLETION_REWARD_ITEMS);assert.equal(g.gadgetPickups.filter(p=>p.reward).length,4);assert(Object.values(g.gadgets.inventory).every(n=>n===0));assert.equal(rewardCount(g),1);const event=g.events.find(e=>e.type==='win');assert.equal(event.reward.remaining,5);assert.equal(event.reward.spawned,4);assert.equal(g.hasCompleted,true);const settled=g.completedElapsed;tick(g,2);assert.equal(g.elapsed,settled);assert(g.continueAfterWin());assert.equal(g.continueAfterWin(),false);tick(g,1);assert.equal(g.completedElapsed,settled);assert.equal(g.events.filter(e=>e.type==='win').length,1);assert.equal(rewardCount(g),1);
