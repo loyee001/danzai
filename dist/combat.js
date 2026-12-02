@@ -50,6 +50,50 @@ function walkable(game,point){
   return !safe(game,point)&&game.level.platforms.some(p=>!['collapse','bounce'].includes(p.type)&&game.surface(p)&&Math.abs(point.x-p.x)<=p.w/2&&Math.abs(point.z-p.z)<=p.d/2);
 }
 
+// Damage immunity does not make a living enemy intangible. Sweep from the
+// player's previous position so a fast roll cannot emerge on the other side.
+export function resolveMonsterBodies(game,previous){
+  const p=game.player,epsilon=1e-5;
+  for(let pass=0;pass<2;pass++)for(const enemy of game.monsters||[]){
+    if(enemy.defeated||enemy.hp<=0)continue;
+    const rank=ENEMY_RANKS[enemy.rank],radius=1.03+(rank.scale-1)*.3,bottom=enemy.y||0,top=bottom+1.25*rank.scale;
+    if(blocked(game,p,enemy,0,p.y+.65))continue;
+    const from=previous||p,dx=p.x-from.x,dz=p.z-from.z,ox=from.x-enemy.x,oz=from.z-enemy.z;
+    const a=dx*dx+dz*dz,b=2*(ox*dx+oz*dz),c=ox*ox+oz*oz-radius*radius;
+    const endX=p.x-enemy.x,endZ=p.z-enemy.z,endDistance=Math.hypot(endX,endZ);
+    let hit=null,nx=0,nz=0,candidate;
+    if(c>=0&&a>epsilon*epsilon){
+      const discriminant=b*b-4*a*c;
+      if(discriminant>=0){const t=(-b-Math.sqrt(discriminant))/(2*a);if(t>=0&&t<=1)hit=t;}
+    }
+    if(hit!==null){
+      const feet=from.y+(p.y-from.y)*hit;
+      if(feet>=top-epsilon||feet+1.6<=bottom+epsilon)hit=null;
+    }
+    if(hit!==null){
+      const x=from.x+dx*hit,z=from.z+dz*hit;nx=(x-enemy.x)/radius;nz=(z-enemy.z)/radius;
+      const remaining=1-hit,inward=Math.min(0,(dx*nx+dz*nz)*remaining);
+      candidate={x:x+dx*remaining-nx*inward+nx*epsilon,z:z+dz*remaining-nz*inward+nz*epsilon};
+    }else{
+      if(p.y>=top-epsilon||p.y+1.6<=bottom+epsilon||endDistance>=radius-epsilon)continue;
+      const oldDistance=Math.hypot(ox,oz);
+      const facing=Math.hypot(p.faceX||0,p.faceZ||0)||1;
+      nx=oldDistance>epsilon?ox/oldDistance:endDistance>epsilon?endX/endDistance:-(p.faceX||0)/facing;
+      nz=oldDistance>epsilon?oz/oldDistance:endDistance>epsilon?endZ/endDistance:-(p.faceZ||0)/facing;
+      if(Math.hypot(nx,nz)<epsilon)nz=-1;
+      candidate={x:enemy.x+nx*(radius+epsilon),z:enemy.z+nz*(radius+epsilon)};
+    }
+    // Never resolve an overlap by pushing the player through a thin wall or box.
+    const height=p.y+.05;
+    if(blocked(game,p,candidate,.43,height)||blocked(game,from,candidate,.43,height)){
+      candidate={x:from.x,z:from.z};
+      if(blocked(game,p,candidate,.43,height))continue;
+    }
+    p.x=candidate.x;p.z=candidate.z;
+    const inward=p.vx*nx+p.vz*nz;if(inward<0){p.vx-=nx*inward;p.vz-=nz*inward;}
+  }
+}
+
 export function initCombat(game,level){
   game.weapon=WEAPONS[game.weapon]?game.weapon:'hammer';
   game.defeatedMonsters=0;game.combatRespawns=0;game.projectiles=[];game.nextProjectileId=0;

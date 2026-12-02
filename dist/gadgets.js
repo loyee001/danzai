@@ -16,7 +16,7 @@ const facing=p=>{const n=Math.hypot(p.faceX||0,p.faceZ||0);return n>.01?{x:p.fac
 export function initGadgets(game,level=game.level){
   game.gadgets={inventory:Object.fromEntries(keys.map(k=>[k,GADGETS[k].initial])),selected:'jetpack',jetpack:null,grapple:null,crates:[],nextCrateId:0,fishSwing:0};
   game._gadgetPickupStates??=new Map();
-  const scene=level.mode==='challenge'?`challenge:${level.challenge.id}`:'arena';
+  const scene=level.mode==='challenge'?`challenge:${level.challenge.id}${level.chunk?`:chunk:${level.chunk.index}:${level.chunk.startDistanceMm}`:''}`:'arena';
   if(!game._gadgetPickupStates.has(scene)){
     const source=level.gadgetPickups??generateGadgetPickups(game);
     game._gadgetPickupStates.set(scene,source.filter(p=>isGadget(p.gadget)&&Number.isFinite(p.x)&&Number.isFinite(p.z)).map((p,i)=>({...p,id:p.id??`${scene}-gadget-${i}`,y:p.y??0,amount:Math.max(1,Math.floor(p.amount??1)),baseAmount:Math.max(1,Math.floor(p.amount??1)),available:true})));
@@ -58,6 +58,27 @@ export function collectGadgetPickups(game){
 export function replenishGadgetPickups(game){
   let count=0;for(const pickup of game.gadgetPickups||[])if(!pickup.reward&&(!pickup.available||pickup.amount<(pickup.baseAmount??pickup.amount))){pickup.amount=pickup.baseAmount??pickup.amount;pickup.available=true;count++;}
   if(count)emit(game,'gadgetSuppliesReplenished',{count});return count;
+}
+// Required tools must remain recoverable after a fall clears placed boxes or
+// flight effects. Restore only the shortfall on this checkpoint's floor pads.
+export function restoreRequiredSupplies(game){
+  if(game.level?.mode!=='challenge'||!game.gadgets)return 0;
+  let restored=0;
+  for(const segment of game.level.routeSegments||[]){
+    const type=segment.requiredGadget;
+    if(segment.from!==game.checkpointId||!isGadget(type)||!segment.pickupIds?.length)continue;
+    const pickups=(game.gadgetPickups||[]).filter(p=>segment.pickupIds.includes(p.id)&&p.gadget===type&&!p.reward);
+    const available=pickups.reduce((sum,p)=>sum+(p.available?p.amount:0),0),required=Math.min(GADGETS[type].max,Math.max(0,Math.floor(segment.requiredAmount??1)));
+    let missing=Math.max(0,required-game.gadgets.inventory[type]-available);
+    for(const pickup of pickups){
+      if(missing<=0)break;
+      const current=pickup.available?pickup.amount:0,add=Math.min(missing,Math.max(0,(pickup.baseAmount??1)-current));
+      if(add<=0)continue;
+      pickup.amount=current+add;pickup.available=true;missing-=add;restored+=add;
+    }
+  }
+  if(restored)emit(game,'requiredSuppliesRestored',{amount:restored,checkpointId:game.checkpointId});
+  return restored;
 }
 function pickupPlanner(game,occupied,{reward=false}={}){
   const level=game.level,spawn=level.spawn,doors=[...(level.portals||[]),...(level.challengePortals||[]),level.exitPortal,level.finishPortal].filter(Boolean);
