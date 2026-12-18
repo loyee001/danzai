@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<title>$GODOT_PROJECT_NAME</title>
+		<script src="../membership-bridge.js" defer></script>
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+body {
+	color: #433563;
+	background-color: $GODOT_SPLASH_COLOR;
+	font-family: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status {
+	position: fixed;
+	inset: 0;
+	z-index: 1;
+	overflow: hidden;
+	background: linear-gradient(#c1e5ff, #dcf5ff 70%, #edfaff);
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+}
+
+#status::before, #status::after {
+	content: "";
+	position: absolute;
+	width: min(26vw, 320px);
+	aspect-ratio: 3;
+	border-radius: 50%;
+	background: white;
+	box-shadow: -5vw 1.5vw 0 white, 6vw 2vw 0 white;
+	opacity: 0.38;
+}
+
+#status::before { left: -10vw; top: 23%; }
+#status::after { right: -10vw; bottom: 20%; }
+
+#status-loader {
+	display: flex;
+	align-items: center;
+	gap: 15px;
+	width: min(268px, 86vw);
+}
+
+#status-splash {
+	width: clamp(40px, 14vw, 52px);
+	height: auto;
+	flex: none;
+	filter: drop-shadow(0 3px 4px #5840a31a);
+}
+
+.load-info { flex: 1; min-width: 0; }
+.load-info label {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	margin-bottom: 9px;
+	font-size: 18px;
+	font-weight: 600;
+	line-height: 1.25;
+}
+
+.percentage {
+	--line-height: 20px;
+	height: var(--line-height);
+	overflow: hidden;
+	font: 650 16px/var(--line-height) system-ui, sans-serif;
+	font-variant-numeric: tabular-nums;
+	color: #6842cd;
+	text-align: right;
+}
+
+/* Keep the native progress element available to assistive technology. */
+#status-progress, #status-percent {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+}
+
+#status-reel {
+	display: block;
+	white-space: pre;
+	will-change: transform;
+	animation-timing-function: steps(100);
+	animation-fill-mode: both;
+}
+
+@keyframes count-progress {
+	from { transform: translateY(0); }
+	to { transform: translateY(calc(-100 * var(--line-height))); }
+}
+
+.load-track {
+	width: 100%;
+	height: 10px;
+	border-radius: 10px;
+	overflow: hidden;
+	background: #fff;
+	box-shadow: 0 1px 3px #49347518, 0 0 0 2px #ffffffa6;
+}
+
+#status-fill {
+	height: 100%;
+	background: linear-gradient(90deg, #926bff, #7650ec);
+	border-radius: 10px;
+	transform: translateX(-100%);
+	will-change: transform;
+	animation-timing-function: linear;
+	animation-fill-mode: both;
+}
+
+@keyframes fill-progress {
+	from { transform: translateX(-100%); }
+	to { transform: translateX(0); }
+}
+
+#status-notice {
+	max-width: min(420px, 85vw);
+	line-height: 1.6;
+	overflow-wrap: anywhere;
+	white-space: pre-line;
+	text-align: center;
+	z-index: 1;
+}
+		</style>
+		$GODOT_HEAD_INCLUDE
+	</head>
+	<body>
+		<canvas id="canvas">
+			当前浏览器不支持游戏画布。
+		</canvas>
+
+		<div id="status">
+			<div id="status-loader">
+				<img id="status-splash" src="$GODOT_SPLASH" width="52" height="52" alt="">
+				<div class="load-info">
+					<label for="status-progress">加载中
+						<span class="percentage" aria-hidden="true"><span id="status-reel">0%</span></span>
+					</label>
+					<progress id="status-progress" value="0" max="100"><span id="status-percent">0%</span></progress>
+					<div class="load-track" aria-hidden="true"><div id="status-fill"></div></div>
+				</div>
+			</div>
+			<div id="status-notice" role="alert" hidden></div>
+			<noscript>请启用 JavaScript 后刷新页面。</noscript>
+		</div>
+
+		<script src="$GODOT_URL"></script>
+		<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusPercent = document.getElementById('status-percent');
+	const reel = document.getElementById('status-reel');
+	const fill = document.getElementById('status-fill');
+	const statusNotice = document.getElementById('status-notice');
+
+	// Use compositor transforms so both the number and the bar can keep moving
+	// while the single-threaded WebAssembly engine is busy building the scene.
+	reel.textContent = Array.from({ length: 101 }, (_, i) => i + '%').join('\n');
+	const msPerPoint = 16;
+	for (const layer of [fill, reel]) {
+		layer.style.animationDuration = (100 * msPerPoint) + 'ms';
+		layer.style.animationIterationCount = '0';
+	}
+	fill.style.animationName = 'fill-progress';
+	reel.style.animationName = 'count-progress';
+	const epoch = performance.now();
+	let start = epoch;
+	let finished = false;
+	let target = 0;
+	let animation;
+
+	function renderProgress(percent) {
+		statusProgress.value = percent;
+		statusPercent.textContent = percent + '%';
+	}
+
+	function advanceTo(goal) {
+		if (finished || goal <= target) return;
+		// Extend the same timeline on each packet. Restarting a transition every
+		// frame can trap a stepped number on its first digit.
+		start = Math.max(start, performance.now() - target * msPerPoint);
+		target = goal;
+		for (const layer of [fill, reel]) {
+			layer.style.animationDelay = (start - epoch) + 'ms';
+			layer.style.animationIterationCount = String(target / 100);
+		}
+
+		// Mirror the visual percentage for the native progress control.
+		cancelAnimationFrame(animation);
+		function tick(now) {
+			const elapsed = Math.max(0, now - start);
+			renderProgress(Math.min(target, Math.floor(elapsed / msPerPoint)));
+			if (statusProgress.value < target) animation = requestAnimationFrame(tick);
+		}
+		animation = requestAnimationFrame(tick);
+	}
+
+	function revealGame() {
+		if (finished) return;
+		finished = true;
+		cancelAnimationFrame(animation);
+		renderProgress(100);
+		statusOverlay.remove();
+	}
+
+	function displayFailureNotice(err) {
+		if (finished) return;
+		finished = true;
+		cancelAnimationFrame(animation);
+		document.removeEventListener('egg:first-frame', revealGame);
+		console.error(err);
+		document.getElementById('status-loader').style.display = 'none';
+		statusNotice.textContent = '游戏加载失败，请刷新重试。\n' + (err?.message || String(err || ''));
+		statusNotice.hidden = false;
+	}
+
+	if (typeof Engine === 'undefined') {
+		displayFailureNotice('未能下载游戏引擎。');
+		return;
+	}
+	const engine = new Engine(GODOT_CONFIG);
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				displayFailureNotice(err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = '浏览器缺少以下功能\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		document.addEventListener('egg:first-frame', revealGame, { once: true });
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					advanceTo(current >= total ? 90 : Math.floor(80 * current / total));
+				}
+			},
+		}).then(() => {
+			// callMain can finish before the first game frame. Keep the splash covered.
+			advanceTo(95);
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>
