@@ -5,6 +5,13 @@ import {initGadgets,gadgetAction,stepGadgets,resetGadgetEffects,snapshotGadgets,
 import {getWeather,isWeatherMode} from './weather.js';
 export {WEAPONS};
 export const PHYSICS={walk:7.5,roll:14,jump:10.5,gravity:25,rollDuration:.85,rollCooldown:2.8,diveDuration:.3,diveCooldown:1.35,radius:.43};
+export const IMPACT=Object.freeze({height:8,speed:18,headSpeed:14,duration:.95});
+// The same pitch drives the pose and the landing test, independent of render FPS.
+export function eggPitch(p){
+ if(p.roll>0)return (PHYSICS.rollDuration-p.roll)*16;
+ if(p.airDive&&p.vy<-8)return Math.PI*Math.min(1,(-p.vy-8)/(IMPACT.headSpeed-8));
+ return p.dive>0?1.15:0;
+}
 export const COLLAPSE_TIMING=Object.freeze({warning:3,fall:5,recover:9});
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const approach=(v,target,delta)=>v<target?Math.min(v+delta,target):Math.max(v-delta,target);
@@ -156,7 +163,7 @@ export class Game {
   const journey=this._challengeJourney,result={challengeId:this.level.challenge.id,name:this.level.challenge.name,time:this.elapsed,falls:this.falls,...(journey?{distanceMm:journey.targetDistanceMm.toString()}:{}),...(this._challengeTricks?.ledger.length?{tricks:structuredClone(this._challengeTricks)}:{})};
   if(journey&&!this._arenaState){this.hasCompleted=true;this.completedElapsed=this.elapsed;this.status='won';this.emit('challengeComplete',{...result,reward:null});}else{this.exitChallenge({completed:true});this.emit('challengeComplete',{...result,reward:this.lastCompletionReward});}return true;
  }
- respawn(initial=false){resetGadgetEffects(this);const p=this.player;Object.assign(p,{...this.checkpoint,vx:0,vz:0,vy:0,roll:0,dive:0,rollCd:0,diveCd:0,airDive:false,invuln:1,coyote:.12,jumpBuffer:0,portalCd:0,ground:this.checkpointId,health:3,attack:0,attackCd:0,shield:0});this.respawnDelay=0;this.projectiles=[];this.portalLock=null;this._jumpTrickPress=null;this.collapse.clear();restoreRequiredSupplies(this);if(!initial)this.emit('respawn');}
+ respawn(initial=false){resetGadgetEffects(this);const p=this.player;Object.assign(p,{...this.checkpoint,vx:0,vz:0,vy:0,roll:0,dive:0,rollCd:0,diveCd:0,airDive:false,invuln:1,coyote:.12,jumpBuffer:0,portalCd:0,ground:this.checkpointId,health:3,attack:0,attackCd:0,shield:0});this.shatter=null;this.fallPeak=p.y;this.respawnDelay=0;this.projectiles=[];this.portalLock=null;this._jumpTrickPress=null;this.collapse.clear();restoreRequiredSupplies(this);if(!initial)this.emit('respawn');}
  setWeapon(type){return setWeapon(this,type);}
  restart(){if(this.level.mode==='challenge')return this.retryChallenge();this.load(this.level);this.start();}
  action(action){if(this.status!=='playing'||this.respawnDelay)return false;const p=this.player;
@@ -168,7 +175,13 @@ export class Game {
   if(action==='dive'&&p.diveCd<=0&&!p.airDive){this.actionCounts.dive++;p.dive=PHYSICS.diveDuration;p.diveCd=PHYSICS.diveCooldown;p.airDive=true;p.vy=Math.max(p.vy,p.ground!==null?4:2.5);p.ground=null;p.coyote=0;this.emit('dive');return true;}
   return false;
  }
- fail(){if(this.respawnDelay)return;resetGadgetEffects(this);this.falls++;this.respawnDelay=.7;this.emit('fall');}
+ fail(reason=null){
+  if(this.respawnDelay)return;
+  resetGadgetEffects(this);this.falls++;
+  this.shatter=reason?{reason,startedAt:this.time}:null;
+  this.respawnDelay=reason?IMPACT.duration:.7;
+  this.emit('fall',reason?{reason}:{});
+ }
  refreshBeans(){
   const ids=[];
   for(const [id,at]of this.beanRespawns)if(this.time+1e-9>=at){this.beanRespawns.delete(id);if(this.collected.delete(id))ids.push(id);}
@@ -177,7 +190,7 @@ export class Game {
  platforms(){return this.gadgets?.crates?.length?[...this.level.platforms,...cratePlatforms(this)]:this.level.platforms;}
  surface(p,t=this.time){if(p.type==='bridge'&&!this.switches.has(p.switchId))return false;return collapsePhase(this,p,t).visible;}
  step(dt,input={x:0,z:0}){if(this.status!=='playing')return;dt=Math.min(dt,1/30);this.time+=dt;this.elapsed+=dt;this._resetState.remaining=Math.max(0,this.resetCooldown-dt);refreshShields(this);this.refreshBeans();const p=this.player;
-  if(this.respawnDelay){this.respawnDelay-=dt;p.y-=dt*9;if(this.respawnDelay<=0)this.respawn();return;}
+  if(this.respawnDelay){this.respawnDelay-=dt;if(!this.shatter)p.y-=dt*9;if(this.respawnDelay<=1e-9)this.respawn();return;}
   for(const k of ['roll','rollCd','dive','diveCd','invuln','jumpBuffer','portalCd','attack','attackCd'])p[k]=Math.max(0,p[k]-dt);
   for(const [id,t]of this.collapse)if(this.time-t>=COLLAPSE_TIMING.recover-1e-9)this.collapse.delete(id);
   const platforms=this.platforms();
@@ -206,16 +219,29 @@ export class Game {
   if(weatherGround&&weather.id==='wind'&&mag>.08&&!wind&&this.weatherWindSafe(support,dt)){carryX+=.65;carryZ+=.18;}
   const old={x:p.x,z:p.z,y:p.y,portalUses:this.portalUses};p.x+=(p.vx+carryX)*dt;p.z+=(p.vz+carryZ)*dt;
   this.collideWalls(old);this.collideCrates(old);
+  const assisted=gadgetStep?.controlled||this.gadgets.jetpack;
+  if(assisted)p.airDive=false;
+  this.fallPeak=p.ground!==null||p.vy>=0||assisted?p.y:Math.max(this.fallPeak,p.y);
   p.vy-=PHYSICS.gravity*dt;p.y+=p.vy*dt;p.ground=null;this.collideCrateCeilings(old);
   let landing=null;
   for(const q of platforms){if(!this.surface(q))continue;const pos=platformPose(q,this.time),inside=Math.abs(p.x-pos.x)<q.w/2+.12&&Math.abs(p.z-pos.z)<q.d/2+.12;
     if(inside&&p.vy<=0&&old.y>=q.y-.06&&p.y<=q.y){if(!landing||q.y>landing.y)landing=q;}
     else if(!['crate','airCrate'].includes(q.type)&&inside&&p.y<q.y-.2&&p.y>q.y-1.5&&old.y<q.y-.1){p.x=old.x;p.z=old.z;p.vx*=.2;p.vz*=.2;}
   }
-  if(landing){p.y=landing.y;p.vy=0;p.ground=landing.id;p.airDive=false;p.coyote=.11;
+  if(landing){
+   p.y=landing.y;
+   // Fuel exhaustion protects exactly one touchdown, including a trampoline.
+   const jetpackLanding=this.gadgets.jetpackLanding;
+   this.gadgets.jetpackLanding=false;
+   const bounce=landing.type==='bounce'&&Math.abs(p.x-landing.x)<1.6&&Math.abs(p.z-landing.z)<1.5;
+   if(!bounce&&!assisted&&!jetpackLanding){
+    if(-p.vy>=IMPACT.headSpeed&&Math.cos(eggPitch(p))<-.5){this.fail('head');return;}
+    if(-p.vy>=IMPACT.speed&&this.fallPeak-p.y>=IMPACT.height){this.fail('height');return;}
+   }
+   p.vy=0;p.ground=landing.id;p.airDive=false;p.coyote=.11;
    if(landing.type==='collapse'&&!this.collapse.has(landing.id)){this.collapse.set(landing.id,this.time);this.emit('crack');}
    if(landing.type==='switch'&&!this.switches.has(landing.switchId)){this.switches.add(landing.switchId);this.emit('switch');}
-   if(landing.type==='bounce'&&Math.abs(p.x-landing.x)<1.6&&Math.abs(p.z-landing.z)<1.5){p.vy=14;p.ground=null;p.coyote=0;this.emit('bounce');}
+   if(bounce){p.vy=14;p.ground=null;p.coyote=0;this.emit('bounce');}
    if(landing.checkpoint&&landing.id!==this.checkpointId&&landing.type!=='finish'){this.checkpointId=landing.id;this.checkpoint={x:landing.x,z:landing.z,y:landing.y};restoreRequiredSupplies(this);this.emit('checkpoint');}
   }
   for(const h of this.level.hazards){const q=hazardPose(h,this.time);let hit=false;let nx=0,nz=0;
@@ -246,7 +272,7 @@ export class Game {
    }
    this.emit('bean',{id:bean.id,effect,value,delta:this.score-beforeScore,beforeScore,score:this.score,...(effect==='zero'?{resetPositiveBeans}:{})});
   }
-  const b=this.level.bounds;if(p.y<-7||(b&&(p.x<b.minX-3||p.x>b.maxX+3||p.z<b.minZ-3||p.z>b.maxZ+3)))this.fail();
+  const b=this.level.bounds;if(p.y<-7||(b&&(p.x<b.minX-3||p.x>b.maxX+3||p.z<b.minZ-3||p.z>b.maxZ+3))){this.fail('void');return;}
   if(this.level.mode!=='challenge'&&!this.hasCompleted&&this.score>=this.level.requiredScore){this.hasCompleted=true;this.completedElapsed=this.elapsed;this.status='won';const reward=spawnCompletionReward(this,{source:'arena'});this.emit('win',{time:this.completedElapsed,reward});}
  }
  weatherWindSafe(support,dt){
@@ -307,5 +333,5 @@ export class Game {
   if(this._challengeEntryLock!==null){const portal=(this.level.challengePortals||[]).find(q=>q.id===this._challengeEntryLock);if(!portal||Math.hypot(p.x-portal.x,p.z-portal.z)>portal.radius+1)this._challengeEntryLock=null;}
   const portal=(this.level.challengePortals||[]).find(touches);return portal?this.enterChallenge(portal.challengeId):false;
  }
- snapshot(){const challengeJourney=this.challengeProgress();return {mode:this.level.mode??'arena',challengeJourney,challengeTricks:this._challengeTricks?structuredClone(this._challengeTricks):null,weather:{...this.weather,mode:this.weatherMode,physicsActive:this.weatherPhysicsActive},challenge:this.level.challenge?{...this.level.challenge}:null,challengePortals:(this.level.challengePortals||[]).map(p=>({...p})),gadgets:snapshotGadgets(this),gadgetPickups:structuredClone(this.gadgetPickups),resetCooldown:this.resetCooldown,hasCompleted:this.hasCompleted,completedElapsed:this.completedElapsed,lastCompletionReward:this.lastCompletionReward,level:this.level.id,mapCode:this.level.code,enemyTier:this.level.enemyTier,status:this.status,time:Number(this.elapsed.toFixed(2)),beans:this.beanPickups,collectedBeans:this.collected.size,beansRemaining:(this.level.beans||[]).length-this.collected.size,score:this.score,beanRefreshes:[...this.beanRespawns].map(([id,at])=>({id,refreshIn:Math.max(0,Math.ceil(at-this.time))})),target:this.level.requiredScore,totalBeans:this.level.totalBeans,totalScore:this.level.totalScore,falls:this.falls,portalUses:this.portalUses,checkpoint:this.checkpointId,actions:{...this.actionCounts},weapon:this.weapon,shield:this.player.shield,shieldsCollected:this.shieldsCollected,shieldsUsed:this.shieldsUsed,shieldPickups:this.shieldPickups.map(s=>({...s,refreshIn:s.available?0:Math.max(0,Math.ceil(s.respawnAt-this.time))})),health:this.player.health,maxHealth:3,defeatedMonsters:this.defeatedMonsters,combatRespawns:this.combatRespawns,monsters:this.monsters.map(({id,type,typeId,tier,enemyName,hitsToDefeat,rank,rankName,x,z,hp,maxHp,shieldHP,shieldMax,contactDamage,windup,dash,state,defeated})=>({id,type,typeId,tier,enemyName,hitsToDefeat,remainingHits:hp+shieldHP,rank,rankName,x,z,hp,maxHp,shieldHP,shieldMax,contactDamage,windup,dash,state,defeated})),projectiles:this.projectiles.map(s=>({...s})),player:{...this.player},progress:this.level.mode==='challenge'?(challengeJourney?.progress??clamp(this.player.z/this.level.finishPortal.z,0,1)):clamp(this.score/this.level.requiredScore,0,1)};}
+ snapshot(){const challengeJourney=this.challengeProgress();return {mode:this.level.mode??'arena',shatter:this.shatter?{...this.shatter}:null,challengeJourney,challengeTricks:this._challengeTricks?structuredClone(this._challengeTricks):null,weather:{...this.weather,mode:this.weatherMode,physicsActive:this.weatherPhysicsActive},challenge:this.level.challenge?{...this.level.challenge}:null,challengePortals:(this.level.challengePortals||[]).map(p=>({...p})),gadgets:snapshotGadgets(this),gadgetPickups:structuredClone(this.gadgetPickups),resetCooldown:this.resetCooldown,hasCompleted:this.hasCompleted,completedElapsed:this.completedElapsed,lastCompletionReward:this.lastCompletionReward,level:this.level.id,mapCode:this.level.code,enemyTier:this.level.enemyTier,status:this.status,time:Number(this.elapsed.toFixed(2)),beans:this.beanPickups,collectedBeans:this.collected.size,beansRemaining:(this.level.beans||[]).length-this.collected.size,score:this.score,beanRefreshes:[...this.beanRespawns].map(([id,at])=>({id,refreshIn:Math.max(0,Math.ceil(at-this.time))})),target:this.level.requiredScore,totalBeans:this.level.totalBeans,totalScore:this.level.totalScore,falls:this.falls,portalUses:this.portalUses,checkpoint:this.checkpointId,actions:{...this.actionCounts},weapon:this.weapon,shield:this.player.shield,shieldsCollected:this.shieldsCollected,shieldsUsed:this.shieldsUsed,shieldPickups:this.shieldPickups.map(s=>({...s,refreshIn:s.available?0:Math.max(0,Math.ceil(s.respawnAt-this.time))})),health:this.player.health,maxHealth:3,defeatedMonsters:this.defeatedMonsters,combatRespawns:this.combatRespawns,monsters:this.monsters.map(({id,type,typeId,tier,enemyName,hitsToDefeat,rank,rankName,x,z,hp,maxHp,shieldHP,shieldMax,contactDamage,windup,dash,state,defeated})=>({id,type,typeId,tier,enemyName,hitsToDefeat,remainingHits:hp+shieldHP,rank,rankName,x,z,hp,maxHp,shieldHP,shieldMax,contactDamage,windup,dash,state,defeated})),projectiles:this.projectiles.map(s=>({...s})),player:{...this.player},progress:this.level.mode==='challenge'?(challengeJourney?.progress??clamp(this.player.z/this.level.finishPortal.z,0,1)):clamp(this.score/this.level.requiredScore,0,1)};}
 }

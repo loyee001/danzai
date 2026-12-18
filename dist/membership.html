@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f7f3ff">
+  <meta name="description" content="蛋仔吃豆岛会员中心：查看 VIP、SVIP、AI VIP、AI SVIP 的月卡、年卡和权益。">
+  <title>会员中心 · 蛋仔吃豆岛</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./membership.css">
+  <script type="module" src="./membership.js"></script>
+</head>
+<body>
+  <header class="site-header wrap">
+    <a class="brand" href="./" aria-label="返回蛋仔吃豆岛"><img src="./favicon.svg" alt="" width="44" height="44"><span>蛋仔吃豆岛<small>MEMBERS CLUB</small></span></a>
+    <nav aria-label="页面导航"><a class="back-link" href="./">← 返回游戏</a><button class="button button-soft" id="account-button" type="button">登录 / 注册</button></nav>
+  </header>
+
+  <div class="environment-bar" id="environment-bar" role="status"><span class="status-dot" aria-hidden="true"></span><span id="environment-text">正在连接会员服务，尚未创建任何订单</span></div>
+
+  <main class="wrap">
+    <section class="hero" aria-labelledby="page-title">
+      <div class="hero-copy"><p class="eyebrow"><span aria-hidden="true">✦</span> 为热爱冒险的你</p><h1 id="page-title">给冒险，<br>多一点<span>专属感。</span></h1><p class="hero-description">装扮、记录、创作，还有按需陪伴的 AI 教练。<br>选择适合你的会员，按自己的节奏玩。</p><div class="hero-promises"><span>✓ 原有地图继续免费</span><span>✓ 不卖伤害与无敌</span><span>✓ 不默认自动续费</span></div></div>
+      <div class="hero-art" aria-hidden="true"><span class="orbit orbit-one"></span><span class="orbit orbit-two"></span><span class="art-star star-one">✦</span><span class="art-star star-two">✧</span><span class="art-dot"></span><div class="club-card"><span class="club-card-label">A LITTLE MORE YOU</span><div class="mascot-wrap"><img src="./favicon.svg" alt="" width="132" height="132"><span class="mascot-badge">✦</span></div><span class="club-card-title">我的冒险，我的样子</span><span class="club-card-footer">EGG ISLAND · MEMBER</span></div><span class="floating-note">快乐，没有入场门槛。</span></div>
+    </section>
+
+    <section class="account-panel" id="account-panel" aria-labelledby="account-title" hidden>
+      <div><p class="eyebrow" id="account-username">我的账号</p><h2 id="account-title">普通玩家</h2><p id="account-detail">原有游戏内容可继续免费游玩。</p></div>
+      <div class="account-right"><div class="quota-summary" id="quota-summary"></div><button class="text-button" id="refresh-account" type="button">刷新状态</button><button class="text-button" id="logout-button" type="button">退出账号</button></div>
+    </section>
+
+    <section class="member-data" id="member-data" aria-label="我的会员记录" hidden>
+      <article class="data-card"><h3>云存档</h3><p id="cloud-save-status">正在读取…</p><small id="cloud-save-detail"></small></article>
+      <article class="data-card"><h3>探险记录 <small>个人记录</small></h3><p id="stats-status">正在读取…</p><div class="stats-numbers" id="stats-numbers"></div></article>
+      <article class="data-card favorites-card"><div class="data-heading"><h3>地图收藏</h3><span id="favorites-count"></span></div><form id="favorite-form"><label class="sr-only" for="favorite-type">地图类型</label><select id="favorite-type"><option value="challenge">闯关</option><option value="arena">吃豆地图</option></select><label class="sr-only" for="favorite-level">地图编号</label><input id="favorite-level" type="number" min="1" max="1000" value="1" inputmode="numeric" required><button class="button button-soft" type="submit">收藏</button></form><p id="favorites-status">正在读取…</p><div class="favorite-list" id="favorite-list"></div></article>
+    </section>
+
+    <section class="plans-section" aria-labelledby="plans-title">
+      <div class="section-heading"><div><p class="eyebrow">选一个适合你的</p><h2 id="plans-title">四种会员，各有擅长</h2></div><div class="period-switch" role="group" aria-label="购买期限"><button id="period-month" class="period-button active" type="button" aria-pressed="true">月卡</button><button id="period-year" class="period-button" type="button" aria-pressed="false">年卡 <span>更划算</span></button></div></div>
+      <p class="period-explanation" id="period-explanation">月卡有效期 30 天，一次性购买，到期不会自动扣款。</p>
+      <div class="plans-grid" id="plans-grid" aria-live="polite"><div class="loading-panel"><span class="loading-spinner" aria-hidden="true"></span>正在读取套餐与价格…</div></div>
+      <div class="service-error" id="service-error" role="alert" hidden><strong>会员服务暂时未连接</strong><p id="service-error-text">当前无法核对价格或创建订单，请稍后重试。</p><button class="button button-soft" id="retry-button" type="button">重新连接</button></div>
+    </section>
+
+    <section class="included-section" aria-labelledby="free-title"><div class="free-icon" aria-hidden="true">♡</div><div><h2 id="free-title">不加入会员，也能完整出发。</h2><p>现有 1000 张吃豆地图、1000 个闯关、8 个形象、基础操作、道具拾取和隐藏套路继续免费。会员不增加攻击伤害，也不会直接替你通关。</p></div></section>
+
+    <section class="tools-section" aria-labelledby="tools-title"><div class="section-heading"><div><p class="eyebrow">用得上的额外陪伴</p><h2 id="tools-title">创作和练习，各有入口</h2></div></div><div class="tool-grid"><article class="tool-card"><span class="tool-icon lavender" aria-hidden="true">✧</span><h3>AI 闯关教练</h3><p>只有你主动提问时才给建议，不在地图上自动揭示隐藏机关。接口未配置时会明确提示，不会冒充 AI 回答。</p><form id="coach-form"><label for="coach-question">想问教练什么？</label><textarea id="coach-question" maxlength="1200" rows="3" placeholder="例如：钩爪应该什么时候用？" required></textarea><div class="coach-controls"><label>当前关卡 <input id="coach-level" type="number" min="1" max="1000" value="1" inputmode="numeric"></label><button class="button button-primary" id="coach-submit" type="submit">问问教练</button></div></form><div class="coach-answer" id="coach-answer" role="status" hidden></div></article><article class="tool-card workshop-card"><span class="tool-icon peach" aria-hidden="true">▦</span><h3>地图工坊</h3><p>把脑海里的路线变成自己的地图。手动搭建与 AI 创作按账号权益开放；生成的地图需要经过游戏规则校验后再试玩。</p><ul class="workshop-points"><li>保留原有道具和闯关规则</li><li>自己的作品，独立保存</li><li>AI 创作消耗单独的月度额度</li></ul><a class="button button-soft" id="workshop-link" href="./workshop.html">进入地图工坊 <span aria-hidden="true">↗</span></a></article></div></section>
+
+    <section class="faq-section" aria-labelledby="faq-title"><h2 id="faq-title">开通前，先看清楚</h2><div class="faq-grid"><details><summary>四种会员怎样包含？</summary><p>SVIP 包含 VIP；AI VIP 包含 VIP 和 AI 教练；AI SVIP 包含 SVIP、AI VIP 和高级 AI 创作。四种会员不需要叠加购买。</p></details><details><summary>年卡的 AI 额度一次发完吗？</summary><p>不会。AI 额度按月度周期刷新，年卡也逐月发放。当前剩余额度和刷新时间以账号服务端显示为准。</p></details><details><summary>到期会自动续费吗？</summary><p>这里是一次性购买的月卡和年卡，不默认开通自动续费，到期不会自动扣款。需要继续使用时，再自行购买。</p></details><details><summary>测试开通会真的付钱吗？</summary><p>不会。页面标记“测试环境”时，订单只用于测试会员流程，结果是测试会员，不是正式付款；切换到正式收款环境后，测试资格不会被当作已付款会员。</p></details></div></section>
+  </main>
+
+  <footer class="site-footer wrap"><a class="brand footer-brand" href="./"><img src="./favicon.svg" alt="" width="30" height="30"><span>蛋仔吃豆岛</span></a><p>原有冒险继续免费 · 价格与资格由服务端核验</p></footer>
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <dialog id="auth-dialog" class="dialog auth-dialog" aria-labelledby="auth-title"><div class="dialog-heading"><div><p class="eyebrow">你的冒险账号</p><h2 id="auth-title">欢迎回来</h2></div><button class="close-button" data-close="auth-dialog" type="button" aria-label="关闭登录窗口">×</button></div><div class="auth-tabs" role="group" aria-label="账号操作"><button id="login-tab" class="active" type="button" aria-pressed="true">登录</button><button id="register-tab" type="button" aria-pressed="false">注册</button></div><form id="auth-form"><label for="username">账号</label><input id="username" name="username" autocomplete="username" minlength="3" maxlength="32" placeholder="输入你的账号" required><label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" placeholder="至少 8 位" required><p class="form-error" id="auth-error" role="alert" hidden></p><button class="button button-primary full-width" id="auth-submit" type="submit">登录</button><p class="form-note">请勿把密码或支付密钥发到聊天中。登录不会创建付费订单。</p></form></dialog>
+
+  <dialog id="checkout-dialog" class="dialog checkout-dialog" aria-labelledby="checkout-title"><div class="dialog-heading"><div><p class="eyebrow" id="checkout-eyebrow">确认开通内容</p><h2 id="checkout-title">会员订单</h2></div><button class="close-button" data-close="checkout-dialog" type="button" aria-label="关闭订单窗口">×</button></div><div class="checkout-test-note" id="checkout-test-note" hidden>测试订单 · 不会真实扣款</div><div class="order-summary"><div><strong id="checkout-plan">—</strong><span id="checkout-period">—</span></div><strong id="checkout-amount">—</strong></div><p class="form-note" id="checkout-term">一次性购买，到期不会自动续费。</p><fieldset class="payment-methods" id="payment-methods"><legend>付款方式</legend></fieldset><label class="confirm-label" id="confirm-label"><input id="confirm-order" type="checkbox"><span>我已确认套餐、期限和金额，知道本次不会开通自动续费。</span></label><p class="form-error" id="checkout-error" role="alert" hidden></p><button class="button button-primary full-width" id="create-order-button" type="button" disabled>创建订单</button><div id="order-payment" class="order-payment" hidden><div class="order-state" id="order-state"></div><p class="order-id" id="order-id"></p><p id="order-expiry"></p><p id="payment-notice" class="form-note" role="status" hidden></p><div id="payment-qr" class="payment-qr" hidden><img id="payment-qr-image" alt="支付订单二维码" width="264" height="264"><p id="payment-qr-instruction"></p></div><p id="payment-qr-error" class="form-error" role="alert" hidden></p><a id="payment-link" class="button button-soft full-width" rel="noopener noreferrer" target="_blank" hidden>打开支付页面 ↗</a><p class="payment-url" id="payment-url" hidden></p><button id="refresh-order-button" class="button button-soft full-width" type="button" hidden>刷新订单状态</button><button class="button button-primary full-width" id="simulate-payment-button" type="button" hidden>模拟付款（不会扣款）</button><p class="form-note" id="payment-safety">只有服务端确认订单后，账号权益才会更新。</p></div><div class="order-success" id="order-success" hidden><span aria-hidden="true">✓</span><h3 id="order-success-title">状态已更新</h3><p id="order-success-message"></p><button class="button button-primary full-width" id="finish-order-button" type="button">返回会员中心</button></div></dialog>
+</body>
+</html>

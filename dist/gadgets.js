@@ -14,7 +14,7 @@ const emit=(game,type,data)=>game.emit?.(type,data);
 const facing=p=>{const n=Math.hypot(p.faceX||0,p.faceZ||0);return n>.01?{x:p.faceX/n,z:p.faceZ/n}:{x:0,z:1};};
 
 export function initGadgets(game,level=game.level){
-  game.gadgets={inventory:Object.fromEntries(keys.map(k=>[k,GADGETS[k].initial])),selected:'jetpack',jetpack:null,grapple:null,crates:[],nextCrateId:0,fishSwing:0};
+  game.gadgets={inventory:Object.fromEntries(keys.map(k=>[k,GADGETS[k].initial])),selected:'jetpack',jetpack:null,jetpackLanding:false,grapple:null,crates:[],nextCrateId:0,fishSwing:0};
   game._gadgetPickupStates??=new Map();
   const scene=level.mode==='challenge'?`challenge:${level.challenge.id}${level.chunk?`:chunk:${level.chunk.index}:${level.chunk.startDistanceMm}`:''}`:'arena';
   if(!game._gadgetPickupStates.has(scene)){
@@ -274,6 +274,7 @@ function placeAirCrate(game){
 }
 function landOnAirCrate(game,box){
   const state=stateOf(game),p=game.player;
+  state.jetpackLanding=false;
   if(state.grapple)stopGrapple(game,'crate');
   if(state.jetpack){state.jetpack=null;emit(game,'gadgetEnd',{gadget:'jetpack',reason:'crate'});}
   Object.assign(p,{ground:box.id,vx:0,vz:0,vy:0,roll:0,dive:0,airDive:false,coyote:.11,jumpBuffer:0});
@@ -288,6 +289,7 @@ export function useGadget(game,type){
   if(type==='jetpack'){
     if(state.jetpack||state.grapple)return false;
     const floor=platforms(game).find(q=>q.id===p.ground)??supportAt(game,p),baseY=floor?.y??0;
+    state.jetpackLanding=false;
     state.jetpack={remaining:GADGETS.jetpack.duration,baseY,maxY:baseY+GADGETS.jetpack.maxHeight};
   }else if(type==='crate'){
     if(state.crates.length>=GADGETS.crate.maxActive)return false;
@@ -301,6 +303,7 @@ export function useGadget(game,type){
     state.fishSwing=.42;
   }else{
     const selected=grappleTarget(game);if(!selected)return false;
+    state.jetpackLanding=false;
     if(state.jetpack){state.jetpack=null;emit(game,'gadgetEnd',{gadget:'jetpack',reason:'grapple'});}
     state.grapple={state:'pulling',start:point(p),target:selected.target,anchor:selected.anchor,path:selected.path,pathIndex:0,remaining:GADGETS.grapple.duration};
     p.ground=null;p.roll=0;p.dive=0;p.coyote=0;p.jumpBuffer=0;
@@ -318,7 +321,11 @@ export function stepGadgets(game,dt){
   state.fishSwing=Math.max(0,state.fishSwing-dt);
   if(state.jetpack){
     const jet=state.jetpack;jet.remaining-=dt;
-    if(jet.remaining<=EPS||inLava(game,p)){state.jetpack=null;p.vy=Math.min(0,p.vy||0);emit(game,'gadgetEnd',{gadget:'jetpack',reason:jet.remaining<=EPS?'expired':'lava'});}
+    if(jet.remaining<=EPS||inLava(game,p)){
+      state.jetpackLanding=jet.remaining<=EPS;
+      state.jetpack=null;p.vy=Math.min(0,p.vy||0);
+      emit(game,'gadgetEnd',{gadget:'jetpack',reason:jet.remaining<=EPS?'expired':'lava'});
+    }
     else{p.ground=null;p.coyote=0;p.roll=0;p.dive=0;p.vy=Math.max(-6,Math.min(GADGETS.jetpack.lift,(jet.maxY-p.y)/dt))+GRAVITY*dt;}
   }
   const hook=state.grapple;if(!hook)return {controlled:false};
@@ -332,6 +339,7 @@ export function stepGadgets(game,dt){
 }
 export function resetGadgetEffects(game){
   const state=game.gadgets;if(!state)return;
+  state.jetpackLanding=false;
   if(state.grapple)stopGrapple(game,'reset');
   if(state.jetpack){state.jetpack=null;game.player.vy=Math.min(0,game.player.vy||0);emit(game,'gadgetEnd',{gadget:'jetpack',reason:'reset'});}
   if(state.crates.some(c=>c.id===game.player.ground)){game.player.ground=null;game.player.coyote=0;}

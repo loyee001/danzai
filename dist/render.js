@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.js';
-import {hazardPose,platformPose,WEAPONS,COLLAPSE_TIMING,collapsePhase} from './engine.js';
+import {hazardPose,platformPose,WEAPONS,COLLAPSE_TIMING,collapsePhase,IMPACT,eggPitch} from './engine.js';
 import {ENEMY_RANKS} from './enemies.js';
 import {getAvatar,DEFAULT_AVATAR} from './avatars.js';
 import {FISH_SWING_DURATION} from './combat.js';
@@ -340,6 +340,34 @@ export class Renderer {
  }
  burst(x,y,z,color='#ffcf63',count=16){const visibleCount=Math.min(count,Math.max(0,MAX_DECORATIVE_PARTICLES-this.particles.length));for(let i=0;i<visibleCount;i++){const m=mesh(new T.BoxGeometry(.12,.12,.12),color,this.scene,x,y,-z);this.particles.push({mesh:m,v:new T.Vector3((Math.random()-.5)*5,2+Math.random()*4,(Math.random()-.5)*5),life:1});}}
  drawPlatforms(game){const t=game.time;for(const q of game.level.platforms){const group=this.platformMeshes.get(q.id);if(!group)continue;group.visible=game.surface(q);if(game.level.mode==='challenge'||q.type==='airCrate'){const pose=platformPose(q,t),y=q.type==='airCrate'?(q.baseY??((pose.y??0)-(q.h??1.25))):(pose.y??0);group.position.set(pose.x,y,-pose.z);}this.drawCrateFloat(group,t);if(q.type==='collapse')this.drawCollapse(game,q,group);else group.rotation.z=0;}}
+ drawShatter(game){
+  if(!game.shatter){if(this.shellBurst)this.shellBurst.visible=false;return;}
+  const avatar=getAvatar(this.avatarId),t=(game.time-game.shatter.startedAt)/IMPACT.duration;
+  if(!this.shellBurst){
+   this.shellBurst=new T.Group();this.scene.add(this.shellBurst);this.shards=[];
+   const span=Math.PI/4;
+   for(let i=0;i<8;i++)for(let half=0;half<2;half++){
+    // Split an ellipsoid along irregular edges and spin each piece about its own centre.
+    const seam=Math.PI/2+.28*Math.sin(i*4.5);
+    const geo=new T.SphereGeometry(.79,4,5,i*span,span,half?seam:0,half?Math.PI-seam:seam);
+    geo.scale(1,1.23,.94);geo.computeBoundingBox();
+    const centre=geo.boundingBox.getCenter(new T.Vector3());geo.translate(-centre.x,-centre.y,-centre.z);
+    const part=mesh(geo,'#fff7e7',this.shellBurst);
+    this.shards.push({part,centre,half,launch:3.4+1.75*Math.sin(i*2+half),spin:7*Math.cos(i*3+half)});
+   }
+   this.shockwave=mesh(new T.RingGeometry(.9,1,48),new T.MeshBasicMaterial({color:'#fff4ad',side:T.DoubleSide,transparent:true,depthWrite:false}),this.shellBurst,0,.08);
+   this.shockwave.rotation.x=-Math.PI/2;this.shockwave.castShadow=false;
+  }
+  this.shellBurst.visible=true;this.shellBurst.position.copy(this.character.position);
+  this.shockwave.scale.setScalar(.45+t*7);this.shockwave.material.opacity=Math.max(0,1-t*2.8);
+  const size=Math.min(1,Math.max(0,(1-t)*3.5));
+  for(const {part,centre,launch,spin,half} of this.shards){
+   const up=1.05+centre.y+launch*t-11*t*t,radius=1+t*(5+half);
+   part.material=mat(half?avatar.accent:avatar.color,{side:T.DoubleSide});
+   part.position.set(centre.x*radius,Math.max(.23*size,up),centre.z*radius);
+   part.rotation.set(spin*t,launch*t,(half?-1:1)*8*t);part.scale.setScalar(size);
+  }
+ }
  draw(game,dt,clock){const p=game.player,t=game.time,ready=game.status==='ready';
  this.weatherEffects?.update(game);
  this.drawChallenge(game);this.drawMonsters(game,dt,clock);this.drawProjectiles(game,clock);this.drawPlayerShield(game,clock);this.drawGadgets(game);this.drawShieldPickups(game,clock);
@@ -348,10 +376,12 @@ export class Renderer {
  this.drawBeans(game);
  for(const [id,cloth]of this.checks)cloth.material=mat(id===game.checkpointId?'#36b88d':'#8dbea8');
  for(const [id,q]of this.portalMeshes){q.spiral.rotation.z=clock*1.4;q.interior.material.opacity=.25+Math.sin(clock*3)*.1;q.g.scale.setScalar(game.portalLock===id?.94:1);}
- this.character.position.set(p.x,p.y,-p.z);this.character.visible=true;
+ this.character.position.set(p.x,p.y,-p.z);this.character.visible=!game.shatter;this.drawShatter(game);
  const walking=Math.hypot(p.vx,p.vz)>.5;this.eggBody.position.y=ready?Math.sin(clock*2)*.05:walking&&p.ground!==null?Math.abs(Math.sin(clock*13))*.055:0;
  const targetRot=Math.atan2(p.faceX,-p.faceZ);let delta=targetRot-this.character.rotation.y;delta=Math.atan2(Math.sin(delta),Math.cos(delta));this.character.rotation.y+=delta*Math.min(dt*15,1);
- this.eggBody.rotation.x=p.roll>0?this.eggBody.rotation.x+dt*16:p.dive>0?-1.15:0;this.eggBody.scale.set(1,p.roll>0?.83:p.dive>0?.78:1,p.dive>0?1.25:1);
+ this.eggBody.scale.set(1,p.roll>0?.83:p.dive>0?.78:1,p.dive>0?1.25:1);
+ const pitch=eggPitch(p),centreY=.88*this.eggBody.scale.y;
+ this.eggBody.rotation.x=pitch;this.eggBody.position.y+=centreY*(1-Math.cos(pitch));this.eggBody.position.z=-centreY*Math.sin(pitch);
  this.leftFoot.position.z=.1+(walking?Math.sin(clock*16)*.12:0);this.rightFoot.position.z=.1-(walking?Math.sin(clock*16)*.12:0);this.leftArm.rotation.z=walking?Math.sin(clock*12)*.3:0;this.rightArm.rotation.z=-this.leftArm.rotation.z;this.drawWeapon(game);
  this.updateCamera(game,dt,{mobile:innerWidth<700});for(const view of this.monsterMeshes.values())view.health.quaternion.copy(this.camera.quaternion);
 
