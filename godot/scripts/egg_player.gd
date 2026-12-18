@@ -2,17 +2,25 @@ class_name EggPlayer
 extends CharacterBody3D
 ## Native Godot character controller. Position is the egg's feet, not its centre.
 
+signal shell_impact(reason: String)
+
+const BREAK_DROP := 8.0
+const BREAK_SPEED := 18.0
+const HEAD_SPEED := 14.0
 const WALK_SPEED: float = 7.5
 const JUMP_SPEED: float = 10.5
 const GRAVITY: float = 25.0
 const CRATE_HEIGHT: float = 1.25
 const BODY_RADIUS: float = 0.43
-const AVATAR_COLORS: Array[String] = ["#ffe19a", "#ffd1dc", "#b5e6ff", "#b7e881", "#ffda61", "#c0ece2", "#f5c99e", "#fff0bf"]
-const ACCENT_COLORS: Array[String] = ["#c4a1f3", "#f18fba", "#5a92d1", "#45ab71", "#66523d", "#65b8b0", "#5a7cac", "#ee6d78"]
+const GrowthPowers = preload("res://scripts/growth_powers.gd")
+const AVATAR_COLORS: Array[String] = ["#ffe19a", "#ffd1dc", "#b5e6ff", "#b7e881", "#ffda61", "#c0ece2", "#f5c99e", "#fff0bf", "#d9caff", "#a9ddff", "#adf0d0", "#ffc4d4", "#625588", "#ffc06d"]
+const ACCENT_COLORS: Array[String] = ["#c4a1f3", "#f18fba", "#5a92d1", "#45ab71", "#66523d", "#65b8b0", "#5a7cac", "#ee6d78", "#8c62d7", "#438dce", "#3e9d79", "#d66a99", "#ffe09b", "#e47751"]
 
 var host: Node
+var growth_powers = GrowthPowers.new()
 var facing: Vector3 = Vector3(0.0, 0.0, 1.0)
 var ground_id: int = -1
+var motion_start := Vector3.ZERO
 var health: int = 3
 var shield: bool = false
 var avatar_index: int = 0
@@ -28,11 +36,14 @@ var jump_buffer: float = 0.0
 var coyote: float = 0.0
 
 var _jetpack_ceiling: float = 0.0
+var _jetpack_landing: bool = false
 var _last_floor_y: float = 0.0
 var _grapple_position: Vector3 = Vector3.ZERO
 var _grapple_platform: int = -1
 var _grapple_remaining: float = 0.0
 var _air_dived: bool = false
+var _fall_peak: float = 0.0
+var shattered: bool = false
 var _pending_jump_ground: int = -1
 var _visual: Node3D
 var _costume: Node3D
@@ -47,11 +58,39 @@ var _fish_mesh: MeshInstance3D
 var _rope: MeshInstance3D
 var _animation_time: float = 0.0
 var _ready_once: bool = false
+var _shadow: MeshInstance3D
 
 
 func setup(owner_game: Node) -> void:
 	host = owner_game
 	_ensure_nodes()
+	growth_powers.setup(self, host)
+	if DisplayServer.get_name() != "headless" and not _shadow:
+		var disc := CylinderMesh.new()
+		disc.height = 0.01
+		disc.radial_segments = 26
+		_shadow = MeshInstance3D.new()
+		_shadow.mesh = disc
+		_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = Color("38305c4f")
+		_shadow.material_override = mat
+		add_child(_shadow)
+
+
+func _floor_shadow() -> void:
+	if not _shadow: return
+	var origin := global_position
+	var ray := PhysicsRayQueryParameters3D.create(origin + Vector3.UP * 0.16, origin - Vector3.UP * 9, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	_shadow.visible = not hit.is_empty() and hit.normal.y > 0.86
+	if not _shadow.visible: return
+	var ground: Vector3 = hit.position
+	var s := maxf(0.18, 1.13 - (origin.y - ground.y) * 0.135)
+	_shadow.scale = Vector3(s, 1, s * 0.78)
+	_shadow.global_position = ground + Vector3.UP * 0.037
 
 
 func _ready() -> void:
@@ -130,6 +169,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_X: command = "crate"
 		KEY_C: command = "grapple"
 		KEY_G: command = "fish"
+	if growth_powers.active():
+		match key_event.physical_keycode:
+			KEY_T: command = "boost"
+			KEY_H: command = "super_jump"
+			KEY_Y: command = "glide"
+			KEY_N: command = "dash"
+			KEY_I: command = "freeze"
+			KEY_K: command = "antigravity"
+			KEY_L: command = "magnet"
+			KEY_O: command = "barrier" if not Input.is_physical_key_pressed(KEY_R) and not Input.is_physical_key_pressed(KEY_U) else ""
+			KEY_P: command = "space"
+			KEY_B: command = "bounce"
+			KEY_J: command = "shockwave"
 	if not command.is_empty():
 		action(command)
 		get_viewport().set_input_as_handled()
@@ -138,6 +190,18 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func action(command: String) -> bool:
 	if _is_paused() or health <= 0:
 		return false
+	if growth_powers.active() and not bool(host.call("growth_allows", command)):
+		_notice("这个按键还没解锁，先通过当前关卡")
+		return false
+	var succeeded: bool = _action_unchecked(command)
+	if succeeded and growth_powers.active() and host.has_method("growth_note_action"):
+		host.call("growth_note_action", command)
+	return succeeded
+
+
+func _action_unchecked(command: String) -> bool:
+	if growth_powers.handles(command):
+		return growth_powers.try_action(command)
 	match command:
 		"jump":
 			jump_buffer = 0.13
@@ -180,6 +244,8 @@ func _use_gadget(kind: String) -> bool:
 			if not bool(host.call("consume_item", kind)):
 				return false
 			jetpack_remaining = 5.0
+			_jetpack_landing = true
+			_air_dived = false
 			_jetpack_ceiling = _last_floor_y + 12.0
 			roll_remaining = 0.0
 			dive_remaining = 0.0
@@ -196,6 +262,8 @@ func _use_gadget(kind: String) -> bool:
 			if airborne:
 				_cancel_flight()
 				global_position.y = bottom.y + CRATE_HEIGHT + 0.025
+				_fall_peak = global_position.y
+				_air_dived = false
 				_last_floor_y = bottom.y + CRATE_HEIGHT
 				velocity = Vector3.ZERO
 				coyote = 0.12
@@ -211,7 +279,9 @@ func _use_gadget(kind: String) -> bool:
 			_grapple_platform = int(target.get("platform_id", -1))
 			_grapple_remaining = 3.0
 			grapple_active = true
+			_air_dived = false
 			jetpack_remaining = 0.0
+			_jetpack_landing = false
 			roll_remaining = 0.0
 			dive_remaining = 0.0
 			jump_buffer = 0.0
@@ -228,6 +298,7 @@ func _use_gadget(kind: String) -> bool:
 func _physics_process(delta: float) -> void:
 	if _is_paused():
 		return
+	growth_powers.tick(delta)
 	roll_cooldown = maxf(0.0, roll_cooldown - delta)
 	dive_cooldown = maxf(0.0, dive_cooldown - delta)
 	roll_remaining = maxf(0.0, roll_remaining - delta)
@@ -237,6 +308,16 @@ func _physics_process(delta: float) -> void:
 	invulnerable = maxf(0.0, invulnerable - delta)
 	jump_buffer = maxf(0.0, jump_buffer - delta)
 	var before: Vector3 = global_position
+	var airborne: bool = not is_on_floor()
+	# Thrust lasts five seconds. Its landing protection lasts until touchdown.
+	var on_island := str(host.get("mode")) == "island"
+	var supported: bool = grapple_active or _jetpack_landing or on_island
+	# A capsule can slide a few centimetres down a ledge while Godot still
+	# reports a floor. Keep the last flat height until it actually lands.
+	if supported or (not airborne and get_floor_normal().y > 0.999):
+		_fall_peak = before.y
+	else:
+		_fall_peak = maxf(_fall_peak, before.y)
 	var previous_ground: int = ground_id
 	if is_on_floor():
 		coyote = 0.11
@@ -251,7 +332,7 @@ func _physics_process(delta: float) -> void:
 	if host != null and ground_id >= 0:
 		surface = host.call("get_surface", ground_id) as Dictionary
 	var surface_type: String = str(surface.get("type", "plain"))
-	var speed: float = WALK_SPEED
+	var speed: float = WALK_SPEED * growth_powers.speed_multiplier()
 	if str(host.get("mode")) == "arena" and is_on_floor() and surface_type in ["plain", "checkpoint"]:
 		if int(host.get("weather")) == 1: speed *= 0.92
 		elif int(host.get("weather")) == 2: speed *= 0.82
@@ -262,6 +343,12 @@ func _physics_process(delta: float) -> void:
 		desired.x += sin(float(host.get("scene_time")) * 0.6) * 1.8
 	if roll_remaining > 0.0 or dive_remaining > 0.0:
 		desired = facing * speed
+	if growth_powers.active() and growth_powers.dash_remaining > 0.0:
+		desired = facing * 22.0
+	if growth_powers.active():
+		if growth_powers.advanced.motion_remaining > 0:
+			desired = growth_powers.advanced.motion_vector
+		desired += growth_powers.advanced.wind_velocity
 	var acceleration: float = 60.0 if is_on_floor() else 30.0
 	if surface_type == "ice":
 		acceleration = 5.0
@@ -276,6 +363,14 @@ func _physics_process(delta: float) -> void:
 		desired += facing * 5.0
 	velocity.x = move_toward(velocity.x, desired.x, acceleration * delta)
 	velocity.z = move_toward(velocity.z, desired.z, acceleration * delta)
+	if growth_powers.active() and growth_powers.dash_remaining > 0.0:
+		velocity.x = desired.x
+		velocity.z = desired.z
+	if growth_powers.active() and growth_powers.advanced.motion_remaining > 0:
+		velocity.x = desired.x
+		velocity.z = desired.z
+	if growth_powers.active() and growth_powers.advanced.wind_velocity.y > 0:
+		velocity.y = maxf(velocity.y, growth_powers.advanced.wind_velocity.y)
 	var notifying_jump: bool = false
 	var jump_ground: int = -1
 	if grapple_active:
@@ -290,7 +385,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			velocity = gap.normalized() * minf(18.0, gap.length() / maxf(delta, 0.001))
 	else:
-		velocity.y -= GRAVITY * delta
+		velocity.y = growth_powers.vertical_velocity(velocity.y, delta)
 		if jetpack_remaining > 0.0:
 			velocity.y = 6.5 if global_position.y < _jetpack_ceiling else minf(velocity.y, 0.0)
 		if jump_buffer > 0.0 and coyote > 0.0:
@@ -303,8 +398,31 @@ func _physics_process(delta: float) -> void:
 		if surface_type == "bounce" and is_on_floor() and velocity.y <= 0.0:
 			velocity.y = 14.8
 			coyote = 0.0
+		if growth_powers.active() and growth_powers.bounce_active and is_on_floor() and velocity.y <= 0.0:
+			velocity.y = 12.0
+			coyote = 0.0
+	if on_island: host.island.fly(self, delta)
+	# move_and_slide() clears the vertical velocity on floor contact.
+	var impact_speed: float = -velocity.y
+	motion_start = before
 	move_and_slide()
+	if on_island and host.island.limit(self):
+		host.moments.mark("win", "飞到 500 米")
+		_notice("到顶啦！这里是 500 米空气墙")
 	_update_ground()
+	_floor_shadow()
+	if is_on_floor() and jetpack_remaining <= 0.0:
+		_jetpack_landing = false
+	if airborne and is_on_floor() and not supported and impact_speed >= HEAD_SPEED:
+		var landing: Dictionary = host.call("get_surface", ground_id) if ground_id >= 0 else {}
+		var cushioned: bool = landing.get("type", "") == "bounce" or (growth_powers.active() and growth_powers.bounce_active)
+		if not cushioned:
+			var head_first: bool = (_air_dived or roll_remaining > 0.0) and _visual.basis.y.y <= -0.5
+			if head_first:
+				shell_impact.emit("head")
+			elif _fall_peak - float(landing.get("y", global_position.y)) >= BREAK_DROP and impact_speed >= BREAK_SPEED:
+				shell_impact.emit("high")
+			if shattered: return
 	if notifying_jump and velocity.y > 0.0 and global_position.y > before.y + 0.005 and host != null:
 		host.call("on_jump_started", jump_ground)
 	_update_visuals(delta)
@@ -344,7 +462,7 @@ func _movement() -> Vector2:
 
 
 func _is_paused() -> bool:
-	return host == null or bool(host.get("paused"))
+	return shattered or host == null or bool(host.get("paused"))
 
 
 func _notice(message: String) -> void:
@@ -354,6 +472,7 @@ func _notice(message: String) -> void:
 
 func _cancel_flight() -> void:
 	jetpack_remaining = 0.0
+	_jetpack_landing = false
 	grapple_active = false
 	_grapple_remaining = 0.0
 	roll_remaining = 0.0
@@ -363,7 +482,15 @@ func _cancel_flight() -> void:
 
 func teleport(feet: Vector3) -> void:
 	_ensure_nodes()
+	growth_powers.clear_motion()
 	global_position = feet + Vector3.UP * 0.025
+	motion_start = global_position
+	shattered = false
+	visible = true
+	_visual.visible = true
+	_visual.rotation.x = 0.0
+	_visual.position = Vector3.ZERO
+	_fall_peak = global_position.y
 	_last_floor_y = feet.y
 	velocity = Vector3.ZERO
 	_cancel_flight()
@@ -384,8 +511,13 @@ func _update_visuals(delta: float) -> void:
 	var horizontal_speed: float = Vector2(velocity.x, velocity.z).length()
 	var walking: float = clampf(horizontal_speed / WALK_SPEED, 0.0, 1.0)
 	_visual.rotation.y = lerp_angle(_visual.rotation.y, atan2(facing.x, facing.z), 12.0 * delta)
-	_visual.position.y = sin(_animation_time * 15.0) * 0.035 * walking if is_on_floor() else 0.0
-	_visual.rotation.x = _visual.rotation.x + delta * 17.0 if roll_remaining > 0.0 else lerp_angle(_visual.rotation.x, 0.7 if dive_remaining > 0.0 else 0.0, 12.0 * delta)
+	var bob: float = sin(_animation_time * 15.0) * 0.035 * walking if is_on_floor() else 0.0
+	var pitch: float = 0.7 if dive_remaining > 0.0 else 0.0
+	if _air_dived and not is_on_floor():
+		pitch = lerpf(0.7, PI - 0.04, smoothstep(4.0, 11.0, -velocity.y))
+	_visual.rotation.x = _visual.rotation.x + delta * 17.0 if roll_remaining > 0.0 else lerp_angle(_visual.rotation.x, pitch, minf(1.0, delta * 12.0))
+	# Rotate around the shell's centre while the collider remains at the feet.
+	_visual.position = Vector3.UP * (0.72 + bob) - _visual.basis.y * 0.72
 	_left_foot.rotation.x = sin(_animation_time * 15.0) * walking * 0.5
 	_right_foot.rotation.x = -_left_foot.rotation.x
 	_left_hand.rotation.x = -_left_foot.rotation.x * 0.5
@@ -459,6 +591,21 @@ func set_avatar(index: int) -> void:
 			_box(_costume, Vector3(0, 1.3, 0), Vector3(0.75, 0.17, 0.62), accent)
 			for i: int in range(3):
 				_ellipsoid(_costume, Vector3(float(i - 1) * 0.2, 1.5, 0), Vector3(0.25, 0.22, 0.25), Color.WHITE)
+		8, 9, 10, 11:
+			_torus(_costume, Vector3(0, 1.28, 0), 0.32, 0.4, accent)
+			for i in 3:
+				_ellipsoid(_costume, Vector3(float(i - 1) * 0.22, 1.48 + (0.12 if i == 1 else 0), 0), Vector3(0.11, 0.18, 0.1), accent)
+			if avatar_index == 9:
+				_torus(_costume, Vector3(0, 0.68, 0), 0.57, 0.64, accent)
+			if avatar_index == 10:
+				for side in [-1, 1]:
+					var leaf: MeshInstance3D = _ellipsoid(_costume, Vector3(side * 0.28, 1.5, 0), Vector3(0.12, 0.32, 0.07), accent)
+					leaf.rotation.z = side * -0.5
+		12, 13:
+			_torus(_costume, Vector3(0, 1.28, 0), 0.35, 0.43, accent)
+			for i in 5:
+				var angle: float = float(i) * TAU / 5
+				_ellipsoid(_costume, Vector3(cos(angle) * 0.34, 1.5, sin(angle) * 0.34), Vector3(0.07, 0.23, 0.07), accent)
 
 
 func _material(color: Color) -> StandardMaterial3D:

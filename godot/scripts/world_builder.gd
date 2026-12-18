@@ -1,5 +1,7 @@
 class_name WorldBuilder
 extends Node3D
+
+const PortalFrame = preload("res://scripts/portal_frame.gd")
 ## The entire playable world is made of native Godot meshes and physics bodies.
 ## Scene data is build-time exported JSON; no JavaScript engine runs this world.
 var label_font: Font
@@ -37,7 +39,7 @@ func build(data: Dictionary) -> Dictionary:
 		body.collision_layer = 1
 		body.collision_mask = 0
 		add_child(body)
-		var height: float = float(p.get("h", 1.25)) if kind == "airCrate" else .65
+		var height: float = float(p.get("h", 1.25)) if kind == "airCrate" else float(p.get("riserHeight", 0.65))
 		var size := Vector3(float(p.get("w", 3.4)), height, float(p.get("d", 3.4)))
 		var shape := BoxShape3D.new()
 		shape.size = size
@@ -327,7 +329,8 @@ func _gadget(p: Dictionary) -> Dictionary:
 			var strip: MeshInstance3D = _box(node, Vector3(0, 0, side * .39), Vector3(.8, .08, .045), Color("#a98054"))
 			strip.rotation.z = .7
 	_torus(node, Vector3(0, -.65, 0), .65, .035, color, true)
-	_label(node, title + " ×" + str(int(p.get("amount", 1))), Vector3(0, .85, 0), Color("#fff9e7"), 40)
+	var signpost := _label(node, title + " ×" + str(int(p.get("amount", 1))), Vector3(0, .85, 0), Color("#fff9e7"), 40)
+	if p.get("island", false): signpost.visibility_range_end = 23
 	node.visible = bool(p.get("available", true))
 	return {"node": node, "data": p, "available": bool(p.get("available", true)), "refresh_at": 0.0, "base": node.position}
 
@@ -380,7 +383,7 @@ func _monster(p: Dictionary) -> void:
 	records.monsters.append({"node": node, "actor": actor, "body": body, "collision": collider, "label": label, "data": p, "hp": hp, "max_hp": hp, "available": true, "patrol_index": 0, "base": node.position})
 
 func _portal(p: Dictionary, kind: String) -> void:
-	var node := Node3D.new()
+	var node := PortalFrame.new()
 	add_child(node)
 	node.position = _point(p)
 	var color := Color(str(p.get("color", "#a69bf1")))
@@ -395,9 +398,11 @@ func _portal(p: Dictionary, kind: String) -> void:
 		title = str(p.get("label", "闯关入口"))
 	else:
 		title = "传送门 " + title
-	var ring: MeshInstance3D = _torus(node, Vector3(0, 1.6, 0), 1.35, .15, color, true)
-	ring.rotation.x = PI / 2
-	_cylinder(node, Vector3(0, .05, 0), 1.55, .16, Color("#677d94"))
+	node.setup(p, _material(color, true), kind == "finish")
+	_cylinder(node, Vector3(0, .012, 0), 1.55, .024, Color("#677d94"))
+	for side in [-1.0, 1.0]:
+		_cylinder(node, Vector3(side * PortalFrame.RADIUS, .11, 0), .235, .22, color)
+	_box(node, Vector3(0, .036, 0), Vector3(2.34, .028, .16), color, true)
 	var inner := Node3D.new()
 	node.add_child(inner)
 	inner.position.y = 1.6
