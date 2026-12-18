@@ -1,4 +1,9 @@
 node_modules/
+.env
+.env.*
+!.env.example
+var/
+.membership-data/
 .tools/
 godot/.godot/
 godot/export/
