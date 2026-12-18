@@ -1,0 +1,281 @@
+{
+  "id": "custom-cloud-demo",
+  "customId": "cloud-demo",
+  "name": "云端折返跳台",
+  "code": "CUSTOM-cloud-demo",
+  "mode": "challenge",
+  "world": "自建跳台",
+  "enemyTier": 1,
+  "challenge": {
+    "id": "custom-cloud-demo",
+    "number": 0,
+    "name": "云端折返跳台",
+    "theme": "garden",
+    "color": "#a491ed",
+    "instruction": "沿平台前进，进入金色终点门。自建地图不计入正式闯关成绩。",
+    "distanceMeters": 50.441,
+    "distanceMm": "50441"
+  },
+  "chunk": {
+    "index": 0,
+    "startDistanceMm": "0",
+    "targetDistanceMm": "50441",
+    "lengthMm": "50441",
+    "isLast": true
+  },
+  "spawn": {
+    "x": 0,
+    "y": 0,
+    "z": 0
+  },
+  "spawnPlatform": 0,
+  "platforms": [
+    {
+      "id": 0,
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "w": 7.5,
+      "d": 6.7,
+      "type": "checkpoint",
+      "checkpoint": true,
+      "phase": 0,
+      "amp": 0,
+      "speed": 0.8,
+      "dir": 1,
+      "axis": "z"
+    },
+    {
+      "id": 1,
+      "x": 2.5,
+      "y": 0,
+      "z": 8,
+      "w": 7.5,
+      "d": 6.7,
+      "type": "collapse",
+      "checkpoint": false,
+      "phase": 0,
+      "amp": 0,
+      "speed": 0.8,
+      "dir": 1,
+      "axis": "z"
+    },
+    {
+      "id": 2,
+      "x": 5,
+      "y": 0.65,
+      "z": 16,
+      "w": 7.5,
+      "d": 6.7,
+      "type": "checkpoint",
+      "checkpoint": true,
+      "phase": 0,
+      "amp": 0,
+      "speed": 0.8,
+      "dir": 1,
+      "axis": "z"
+    },
+    {
+      "id": 3,
+      "x": 3,
+      "y": 0.65,
+      "z": 24,
+      "w": 7.5,
+      "d": 6.7,
+      "type": "ice",
+      "checkpoint": false,
+      "phase": 0,
+      "amp": 0,
+      "speed": 0.8,
+      "dir": 1,
+      "axis": "z"
+    },
+    {
+      "id": 4,
+      "x": -0.5,
+      "y": 1.35,
+      "z": 32,
+      "w": 7.5,
+      "d": 6.7,
+      "type": "plain",
+      "checkpoint": false,
+      "phase": 0,
+      "amp": 0,
+      "speed": 0.8,
+      "dir": 1,
+      "axis": "z"
+    },
+    {
+      "id": 5,
+      "x": -3,
+      "y": 1.35,
+      "z": 40,
+      "w": 7.5,
+      "d": 6.7,
+      "type": "collapse",
+      "checkpoint": false,
+      "phase": 0,
+      "amp": 0,
+      "speed": 0.8,
+      "dir": 1,
+      "axis": "z"
+    },
+    {
+      "id": 6,
+      "x": -1,
+      "y": 1.9,
+      "z": 48,
+      "w": 7.5,
+      "d": 6.7,
+      "type": "plain",
+      "checkpoint": false,
+      "phase": 0,
+      "amp": 0,
+      "speed": 0.8,
+      "dir": 1,
+      "axis": "z"
+    }
+  ],
+  "routeWaypoints": [
+    {
+      "x": 0,
+      "y": 0,
+      "z": 0,
+      "platformId": 0,
+      "checkpoint": true,
+      "distance": 0
+    },
+    {
+      "x": 2.5,
+      "y": 0,
+      "z": 8,
+      "platformId": 1,
+      "checkpoint": false,
+      "distance": 8.382
+    },
+    {
+      "x": 5,
+      "y": 0.65,
+      "z": 16,
+      "platformId": 2,
+      "checkpoint": true,
+      "distance": 16.788
+    },
+    {
+      "x": 3,
+      "y": 0.65,
+      "z": 24,
+      "platformId": 3,
+      "checkpoint": false,
+      "distance": 25.034
+    },
+    {
+      "x": -0.5,
+      "y": 1.35,
+      "z": 32,
+      "platformId": 4,
+      "checkpoint": false,
+      "distance": 33.795
+    },
+    {
+      "x": -3,
+      "y": 1.35,
+      "z": 40,
+      "platformId": 5,
+      "checkpoint": false,
+      "distance": 42.176
+    },
+    {
+      "x": -1,
+      "y": 1.9,
+      "z": 48,
+      "platformId": 6,
+      "checkpoint": false,
+      "distance": 50.441
+    }
+  ],
+  "routeSegments": [
+    {
+      "from": 0,
+      "to": 1,
+      "kind": "jump"
+    },
+    {
+      "from": 1,
+      "to": 2,
+      "kind": "jump"
+    },
+    {
+      "from": 2,
+      "to": 3,
+      "kind": "jump"
+    },
+    {
+      "from": 3,
+      "to": 4,
+      "kind": "jump"
+    },
+    {
+      "from": 4,
+      "to": 5,
+      "kind": "jump"
+    },
+    {
+      "from": 5,
+      "to": 6,
+      "kind": "jump"
+    }
+  ],
+  "routeSections": [],
+  "routeLength": 50.441,
+  "bounds": {
+    "minX": -16.75,
+    "maxX": 18.75,
+    "minZ": -13.35,
+    "maxZ": 61.35
+  },
+  "finishPortal": {
+    "x": -1,
+    "y": 1.9,
+    "z": 48,
+    "radius": 1,
+    "platformId": 6,
+    "label": "自建地图终点"
+  },
+  "exitPortal": {
+    "x": -3,
+    "y": 0,
+    "z": -1,
+    "radius": 0.8,
+    "label": "返回草坪"
+  },
+  "beans": [],
+  "totalBeans": 0,
+  "totalScore": 0,
+  "requiredScore": 1,
+  "hazards": [],
+  "portals": [],
+  "challengePortals": [],
+  "gadgetPickups": [],
+  "shieldPickups": [],
+  "monsters": [],
+  "grappleAnchors": [],
+  "signs": [],
+  "optionalRoutes": [],
+  "decoyRoutes": [],
+  "shortcutRoutes": [],
+  "lavaZones": [
+    {
+      "x": 1,
+      "z": 24,
+      "y": -0.35,
+      "w": 35.5,
+      "d": 74.7
+    }
+  ],
+  "validation": {
+    "kind": "conservative-static-route",
+    "testedByPhysics": false,
+    "notice": "已通过静态规则检查；仍需在游戏中试玩确认。"
+  }
+}

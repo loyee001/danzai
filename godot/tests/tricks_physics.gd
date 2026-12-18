@@ -170,6 +170,7 @@ func _natural_jump() -> void:
 		await frames(1)
 		if game.completed_mm > 0: break
 	verify(game.trick_used, "A real upward jump activates the trick")
+	verify(not game.moments.reel.pending.is_empty() and game.moments.reel.pending.back().kind == "warp", "Jump shortcut replay marker")
 	verify(game.completed_mm == 178000, "Skip reaches the whole course's last metre")
 	verify(str(game.level.chunk.lengthMm) == "1000" and bool(game.level.chunk.isLast), "Installed tail is the true last one-metre chunk")
 	verify(game.skipped_mm > 0 and not game.completed, "Skip is recorded but does not settle before gate contact")
@@ -209,6 +210,7 @@ func _natural_fake(number: int) -> void:
 	var inventory_before: Dictionary = game.inventory.duplicate(true)
 	var score_before: int = game.score
 	verify(game.reset_player(), "Manual reset is accepted at the fake checkpoint")
+	verify(not game.moments.reel.pending.is_empty() and game.moments.reel.pending.back().kind == "fake", "Fake checkpoint replay marker")
 	verify(game.checkpoint_id == int(game.level.spawnPlatform), "Fake reset records the real start checkpoint")
 	verify(game.player.position.distance_to(Data.point(game.level.spawn)) < 0.08, "Fake reset actually returns to the course start")
 	verify(is_equal_approx(game.reset_cooldown, 10.0), "Fake reset retains ten-second cooldown")

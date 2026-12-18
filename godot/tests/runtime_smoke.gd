@@ -5,6 +5,10 @@ extends SceneTree
 ## not claim that the enormous full courses were physically traversed.
 
 const Data = preload("res://scripts/course_data.gd")
+class IsolatedGame:
+	extends "res://scripts/main.gd"
+	func _save() -> void: pass
+	func _load_save() -> void: pass
 var game: Node
 var checks: int = 0
 var failures: Array[String] = []
@@ -57,7 +61,7 @@ func _run() -> void:
 	if packed == null:
 		_finish()
 		return
-	game = packed.instantiate()
+	game = IsolatedGame.new()
 	root.add_child(game)
 	await frames(3)
 	verify(not game.level.is_empty(), "Main ready installs course data")
@@ -75,9 +79,8 @@ func _run() -> void:
 	verify(game.player.is_on_floor(), "Real capsule stands on the platform")
 	var start_z: float = game.player.position.z
 	var events_before: int = completion_events()
-	# Low analogue input avoids overshooting the 18cm first gate before its
-	# post-load portal lock ends; this is an ordinary supported movement input.
-	game.virtual_move = Vector2(0, 0.28)
+	# An ordinary full-speed start must enter the first gate without waiting.
+	game.virtual_move = Vector2(0, 1)
 	for index in range(240):
 		await frames(1)
 		if game.completed:
