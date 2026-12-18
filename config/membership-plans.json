@@ -1,0 +1,39 @@
+{
+  "currency": "CNY",
+  "periods": { "month": { "days": 30, "label": "月卡 · 30天" }, "year": { "days": 365, "label": "年卡 · 365天" } },
+  "autoRenew": false,
+  "plans": [
+    {
+      "id": "vip", "name": "VIP", "tagline": "装扮与探险记录",
+      "monthlyCents": 990, "yearlyCents": 9900,
+      "capabilities": ["premium_avatars", "cloud_save", "favorites", "stats"],
+      "quota": { "coach": 0, "maps": 0 }, "limits": { "favorites": 30, "maps": 0 },
+      "features": ["4款新增会员形象", "跨设备云存档", "30个地图收藏位", "详细闯关记录"],
+      "includes": [], "avatarIds": [8, 9, 10, 11]
+    },
+    {
+      "id": "ai_vip", "name": "AI VIP", "tagline": "你的主动式闯关教练",
+      "monthlyCents": 2990, "yearlyCents": 29900,
+      "capabilities": ["premium_avatars", "cloud_save", "favorites", "stats", "ai_coach"],
+      "quota": { "coach": 100, "maps": 0 }, "limits": { "favorites": 30, "maps": 0 },
+      "features": ["包含VIP全部权益", "每月100次AI教练问答", "主动提问才给操作提示", "失败复盘与练习建议"],
+      "includes": ["vip"], "avatarIds": [8, 9, 10, 11]
+    },
+    {
+      "id": "ai_svip", "name": "AI SVIP", "tagline": "教练与地图创作全体验",
+      "monthlyCents": 5990, "yearlyCents": 59900,
+      "capabilities": ["premium_avatars", "advanced_avatars", "cloud_save", "favorites", "stats", "workshop", "ai_coach", "ai_maps"],
+      "quota": { "coach": 500, "maps": 20 }, "limits": { "favorites": 200, "maps": 100 },
+      "features": ["包含SVIP和AI VIP权益", "每月500次AI教练问答", "每月20次AI地图生成", "100个工坊地图保存位", "AI地图校验后才能试玩"],
+      "includes": ["vip", "svip", "ai_vip"], "avatarIds": [8, 9, 10, 11, 12, 13]
+    },
+    {
+      "id": "svip", "name": "SVIP", "tagline": "高级装扮与手动地图工坊",
+      "monthlyCents": 1990, "yearlyCents": 19900,
+      "capabilities": ["premium_avatars", "advanced_avatars", "cloud_save", "favorites", "stats", "workshop"],
+      "quota": { "coach": 0, "maps": 0 }, "limits": { "favorites": 200, "maps": 30 },
+      "features": ["包含VIP全部权益", "额外2款高级会员形象", "200个地图收藏位", "手动地图工坊与高级编辑", "30个工坊地图保存位"],
+      "includes": ["vip"], "avatarIds": [8, 9, 10, 11, 12, 13]
+    }
+  ]
+}
